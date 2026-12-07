@@ -1,14 +1,9 @@
 import os
 import re
-import io
 import json
-import math
-import time
-import base64
 import sqlite3
 import tempfile
 import urllib.request
-import urllib.parse
 from datetime import datetime, timedelta
 
 import cv2
@@ -17,7 +12,6 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-# 선택적 오디오/유튜브 라이브러리 안전 임포트
 try:
     import librosa
     LIBROSA_AVAILABLE = True
@@ -31,7 +25,7 @@ except Exception:
     YT_TRANSCRIPT_AVAILABLE = False
 
 # ==============================================================================
-# 1. 페이지 설정 및 프리미엄 음악 스튜디오 테마 CSS
+# 1. 페이지 설정 및 고대비 프리미엄 음악 스튜디오 CSS
 # ==============================================================================
 st.set_page_config(
     page_title="GUITAR LAB | AI 기타 학습 스튜디오",
@@ -42,87 +36,175 @@ st.set_page_config(
 
 STUDIO_CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=JetBrains+Mono:wght@500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap');
 
 :root {
-    --bg-dark: #120E0B;
-    --bg-card: #1E1713;
-    --bg-card-hover: #281F19;
-    --wood-deep: #3B2416;
-    --wood-warm: #5C3A21;
-    --beige-light: #F3E9DC;
-    --beige-muted: #CBBBA6;
+    --bg-dark: #0E0B09;
+    --bg-card: #1D1510;
+    --wood-deep: #3D2516;
+    --wood-warm: #633E24;
+    --text-primary: #FFFDF9;
+    --text-secondary: #EFE3D2;
+    --text-muted: #D8C5AE;
     --amber-glow: #F59E0B;
-    --amber-bright: #FBBF24;
-    --emerald-ok: #10B981;
-    --border-wood: #4A3222;
+    --amber-bright: #FCD34D;
+    --emerald-ok: #34D399;
+    --border-wood: #6B472E;
 }
 
-html, body, [class*="css"] {
-    font-family: 'Noto Sans KR', sans-serif;
-    background-color: var(--bg-dark);
-    color: var(--beige-light);
+html, body, [class*="css"], .stApp, p, span, div, label, li, td, th {
+    font-family: 'Noto Sans KR', sans-serif !important;
+    color: var(--text-primary);
 }
 
 .stApp {
-    background: radial-gradient(circle at top right, #261911 0%, #120E0B 55%, #0D0A08 100%);
+    background: radial-gradient(circle at top right, #2A1B12 0%, #110D0A 55%, #0B0806 100%);
+}
+
+/* 캡션 및 보조 설명 글씨 진하게 */
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {
+    color: #E6D5BE !important;
+    font-weight: 600 !important;
+    font-size: 0.92rem !important;
 }
 
 /* 사이드바 스타일 */
 section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #1B130E 0%, #120C09 100%);
-    border-right: 1px solid var(--border-wood);
+    background: linear-gradient(180deg, #1C130E 0%, #110C09 100%);
+    border-right: 1.5px solid var(--border-wood);
 }
 
-section[data-testid="stSidebar"] .stRadio > label {
-    font-size: 1.05rem !important;
-    font-weight: 700 !important;
-    color: var(--amber-bright) !important;
+section[data-testid="stSidebar"] * {
+    color: var(--text-primary) !important;
 }
 
 section[data-testid="stSidebar"] div[role="radiogroup"] label {
-    background-color: rgba(59, 36, 22, 0.35);
-    border: 1px solid rgba(92, 58, 33, 0.45);
-    border-radius: 10px;
-    padding: 10px 14px;
-    margin-bottom: 6px;
+    background-color: #261912 !important;
+    border: 1.5px solid #5C3D28 !important;
+    border-radius: 10px !important;
+    padding: 11px 14px !important;
+    margin-bottom: 7px !important;
+    font-weight: 800 !important;
+    font-size: 0.98rem !important;
     transition: all 0.2s ease;
 }
 
 section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
-    background-color: rgba(245, 158, 11, 0.18);
-    border-color: var(--amber-glow);
+    background-color: #3A2518 !important;
+    border-color: var(--amber-bright) !important;
     transform: translateX(3px);
+}
+
+section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] {
+    background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%) !important;
+    border-color: #FFFBEB !important;
+}
+
+section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] * {
+    color: #120D09 !important;
+    font-weight: 900 !important;
+}
+
+/* 입력창, 셀렉트박스, 텍스트에어리어 가독성 */
+input, textarea, select {
+    color: #FFFDF9 !important;
+    background-color: #16100C !important;
+    font-weight: 700 !important;
+}
+
+[data-baseweb="select"] > div {
+    background-color: #1A130E !important;
+    border: 1.5px solid #6B472E !important;
+    color: #FFFDF9 !important;
+    font-weight: 700 !important;
+}
+
+[data-baseweb="select"] span {
+    color: #FFFDF9 !important;
+    font-weight: 700 !important;
+}
+
+ul[role="listbox"] {
+    background-color: #1E1510 !important;
+    border: 1.5px solid #8A5B3B !important;
+}
+
+ul[role="listbox"] li {
+    color: #FFFDF9 !important;
+    font-weight: 700 !important;
+}
+
+/* 파일 업로더 */
+[data-testid="stFileUploaderDropzone"] {
+    background-color: #1B130E !important;
+    border: 2px dashed #8A5B3B !important;
+}
+
+[data-testid="stFileUploaderDropzone"] * {
+    color: #FFFDF9 !important;
+    font-weight: 700 !important;
+}
+
+/* 탭 헤더 */
+button[data-baseweb="tab"] {
+    font-weight: 800 !important;
+    font-size: 0.96rem !important;
+    color: #E5D3BC !important;
+}
+
+button[data-baseweb="tab"][aria-selected="true"] {
+    color: #FCD34D !important;
+    font-weight: 900 !important;
 }
 
 /* 카드 컨테이너 */
 .studio-card {
-    background: linear-gradient(145deg, #211813 0%, #18110D 100%);
-    border: 1px solid var(--border-wood);
+    background: linear-gradient(145deg, #221812 0%, #17100C 100%);
+    border: 1.5px solid #6B472E;
     border-radius: 14px;
     padding: 20px 22px;
     margin-bottom: 16px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.studio-card h2, .studio-card h3, .studio-card h4 {
+    color: #FCD34D !important;
+    font-weight: 900 !important;
+}
+
+.studio-card p, .studio-card li, .studio-card div {
+    color: #FFFDF9;
+    font-weight: 600;
 }
 
 .studio-hero {
-    background: linear-gradient(125deg, #3B2416 0%, #24160E 55%, #160F0B 100%);
-    border: 1px solid #6E472B;
+    background: linear-gradient(125deg, #3F2617 0%, #24160E 55%, #150E0A 100%);
+    border: 1.5px solid #8A5B3B;
     border-radius: 16px;
     padding: 26px 30px;
     margin-bottom: 22px;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+}
+
+.studio-hero h1 {
+    color: #FFFDF9 !important;
+    font-weight: 900 !important;
+}
+
+.studio-hero p {
+    color: #F5EAD9 !important;
+    font-weight: 600 !important;
 }
 
 .studio-badge {
     display: inline-block;
-    background: rgba(245, 158, 11, 0.2);
-    color: var(--amber-bright);
-    border: 1px solid var(--amber-glow);
+    background: #F59E0B;
+    color: #120D09 !important;
+    border: 1px solid #FDE68A;
     border-radius: 20px;
-    padding: 3px 12px;
-    font-size: 0.8rem;
-    font-weight: 700;
+    padding: 4px 12px;
+    font-size: 0.82rem;
+    font-weight: 900 !important;
     margin-bottom: 8px;
 }
 
@@ -132,76 +214,109 @@ section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: #231914;
-    border: 1px solid #4A3222;
+    background: #241913;
+    border: 1.5px solid #6B472E;
     border-radius: 12px;
     padding: 10px 16px;
     margin: 4px;
     min-width: 82px;
-    transition: all 0.25s ease;
+    color: #FFFDF9 !important;
 }
 
 .chord-pill.active {
-    background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
-    color: #120E0B;
-    border-color: #FEF3C7;
-    transform: scale(1.07);
-    box-shadow: 0 0 18px rgba(245, 158, 11, 0.55);
+    background: linear-gradient(135deg, #FBBF24 0%, #D97706 100%);
+    color: #120D09 !important;
+    border-color: #FFFFFF;
+    transform: scale(1.06);
+    box-shadow: 0 0 18px rgba(251, 191, 36, 0.55);
+}
+
+.chord-pill.active * {
+    color: #120D09 !important;
 }
 
 .chord-pill .time-tag {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.76rem;
-    opacity: 0.85;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.8rem;
+    font-weight: 700;
 }
 
 .chord-pill .chord-name {
-    font-size: 1.25rem;
+    font-size: 1.3rem;
     font-weight: 900;
 }
 
 /* 버튼 강조 */
-.stButton > button {
-    background: linear-gradient(135deg, #5C3A21 0%, #3B2416 100%);
-    color: #F3E9DC;
-    border: 1px solid #855836;
-    border-radius: 10px;
-    font-weight: 700;
-    padding: 0.5rem 1.1rem;
+.stButton > button, .stDownloadButton > button, button[kind="formSubmit"] {
+    background: linear-gradient(135deg, #6E4528 0%, #432816 100%) !important;
+    color: #FFFDF9 !important;
+    border: 1.5px solid #A3704B !important;
+    border-radius: 10px !important;
+    font-weight: 800 !important;
+    font-size: 0.95rem !important;
+    padding: 0.55rem 1.1rem !important;
     transition: all 0.2s ease;
 }
 
-.stButton > button:hover {
-    background: linear-gradient(135deg, #F59E0B 0%, #B45309 100%);
-    color: #120E0B;
-    border-color: #FDE68A;
+.stButton > button:hover, .stDownloadButton > button:hover, button[kind="formSubmit"]:hover {
+    background: linear-gradient(135deg, #FBBF24 0%, #D97706 100%) !important;
+    color: #120D09 !important;
+    border-color: #FFFFFF !important;
+}
+
+.stButton > button *, .stDownloadButton > button *, button[kind="formSubmit"] * {
+    color: inherit !important;
+    font-weight: 800 !important;
 }
 
 /* 타브 악보 박스 */
 .tab-viewer {
-    font-family: 'JetBrains Mono', monospace;
-    background: #140F0C;
-    color: #FDE68A;
-    border: 1px solid #5C3A21;
+    font-family: 'JetBrains Mono', monospace !important;
+    background: #120D0A;
+    color: #FEF08A !important;
+    border: 1.5px solid #7C5133;
     border-radius: 12px;
     padding: 18px;
     overflow-x: auto;
-    line-height: 1.55;
-    font-size: 0.92rem;
+    line-height: 1.65;
+    font-size: 0.98rem;
+    font-weight: 700;
     white-space: pre;
 }
 
 /* 메트릭 카드 */
 div[data-testid="stMetric"] {
-    background: #1E1713;
-    border: 1px solid #4A3222;
+    background: #1E1510;
+    border: 1.5px solid #6B472E;
     border-radius: 12px;
     padding: 14px 16px;
 }
 
-div[data-testid="stMetricValue"] {
-    color: #FBBF24 !important;
+div[data-testid="stMetricLabel"] * {
+    color: #E8D7C0 !important;
+    font-weight: 800 !important;
+}
+
+div[data-testid="stMetricValue"] * {
+    color: #FCD34D !important;
     font-weight: 900 !important;
+}
+
+div[data-testid="stMetricDelta"] * {
+    color: #6EE7B7 !important;
+    font-weight: 700 !important;
+}
+
+/* 데이터프레임 & 테이블 */
+[data-testid="stDataFrame"], [data-testid="stTable"] {
+    background-color: #19120D !important;
+    border: 1.5px solid #6B472E !important;
+    border-radius: 10px !important;
+}
+
+[data-testid="stDataFrame"] *, [data-testid="stTable"] * {
+    color: #FFFDF9 !important;
+    font-weight: 700 !important;
 }
 </style>
 """
@@ -242,7 +357,6 @@ def init_db():
         )
         """
     )
-    # 초기 샘플 데이터가 비어있을 경우 기본 곡 2곡 등록
     cur.execute("SELECT COUNT(*) FROM user_songs")
     if cur.fetchone()[0] == 0:
         sample_songs = [
@@ -316,9 +430,6 @@ init_db()
 # ==============================================================================
 # 3. 기타 코드 데이터베이스 및 음악 이론 엔진
 # ==============================================================================
-# frets 배열 순서: [6번줄(Low E), 5번줄(A), 4번줄(D), 3번줄(G), 2번줄(B), 1번줄(High E)]
-# -1: 뮤트(X), 0: 개방현(0), 1~12: 누르는 프렛 번호
-# fingers 배열 순서: 동일 6개 줄, 0: 안 누름, 1: 검지, 2: 중지, 3: 약지, 4: 새끼손가락
 CHORD_DB = {
     "C": {
         "full_name": "C Major (C 메이저)",
@@ -611,30 +722,28 @@ CHORD_DB = {
 }
 
 NOTE_NAMES_SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-OPEN_STRING_MIDI = [40, 45, 50, 55, 59, 64]  # E2, A2, D3, G3, B3, E4 (6번줄 -> 1번줄)
+OPEN_STRING_MIDI = [40, 45, 50, 55, 59, 64]
 STRING_LABELS = ["6(E)", "5(A)", "4(D)", "3(G)", "2(B)", "1(e)"]
 
 FINGER_COLORS = {
-    1: "#FBBF24",  # 검지: 밝은 앰버 골드
-    2: "#34D399",  # 중지: 에메랄드 민트
-    3: "#60A5FA",  # 약지: 스카이 블루
-    4: "#F472B6",  # 새끼: 코랄 핑크
+    1: "#FBBF24",
+    2: "#34D399",
+    3: "#60A5FA",
+    4: "#F472B6",
 }
 
 
 def get_note_at(string_idx: int, fret: int) -> str:
-    """string_idx: 0(6번줄 E) ~ 5(1번줄 e), fret: 0 ~ 15"""
     midi_val = OPEN_STRING_MIDI[string_idx] + fret
     return NOTE_NAMES_SHARP[midi_val % 12]
 
 
 # ==============================================================================
-# 4. SVG 코드 다이어그램 렌더러 (첨부 이미지 스타일: 로즈우드 지판 + 손가락 번호 원)
+# 4. SVG 코드 다이어그램 렌더러
 # ==============================================================================
 def render_chord_diagram_svg(chord_name: str, width: int = 230, height: int = 285) -> str:
     data = CHORD_DB.get(chord_name)
     if not data:
-        # 미등록 코드인 경우 기본 C 형태로 안내
         data = {"full_name": chord_name, "frets": [-1, 0, 0, 0, 0, 0], "fingers": [0, 0, 0, 0, 0, 0]}
 
     frets = data["frets"]
@@ -663,34 +772,31 @@ def render_chord_diagram_svg(chord_name: str, width: int = 230, height: int = 28
                 <stop offset="100%" stop-color="#472918"/>
             </linearGradient>
             <filter id="dotShadow" x="-20%" y="-20%" width="140%" height="140%">
-                <feDropShadow dx="1" dy="2" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.65"/>
+                <feDropShadow dx="1" dy="2" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.75"/>
             </filter>
         </defs>
         """
     )
 
-    # 나무 질감 지판 배경
     svg.append(
         f'<rect x="{margin_left}" y="{margin_top}" width="{board_w}" height="{board_h}" '
         f'rx="4" fill="url(#rosewoodGrad)" stroke="#2A180D" stroke-width="2"/>'
     )
 
-    # 너트(상현주) 또는 시작 프렛 표시
     if base_fret == 1:
         svg.append(
-            f'<rect x="{margin_left - 1}" y="{margin_top - 4}" width="{board_w + 2}" height="6" rx="2" fill="#EFE6D8"/>'
+            f'<rect x="{margin_left - 1}" y="{margin_top - 4}" width="{board_w + 2}" height="6" rx="2" fill="#FFFDF9"/>'
         )
     else:
         svg.append(
-            f'<text x="{margin_left - 12}" y="{margin_top + fret_gap * 0.65}" fill="#FBBF24" '
-            f'font-size="13" font-weight="bold" text-anchor="end">{base_fret}fr</text>'
+            f'<text x="{margin_left - 12}" y="{margin_top + fret_gap * 0.65}" fill="#FCD34D" '
+            f'font-size="13" font-weight="900" text-anchor="end">{base_fret}fr</text>'
         )
 
-    # 프렛 가로선 및 왼쪽 프렛 번호
     for f_idx in range(num_frets + 1):
         y = margin_top + f_idx * fret_gap
         stroke_w = 3 if f_idx == 0 else 2.2
-        stroke_col = "#D6C7B2" if f_idx > 0 else "#EFE6D8"
+        stroke_col = "#E7D9C6" if f_idx > 0 else "#FFFDF9"
         svg.append(
             f'<line x1="{margin_left}" y1="{y}" x2="{margin_left + board_w}" y2="{y}" '
             f'stroke="{stroke_col}" stroke-width="{stroke_w}"/>'
@@ -698,33 +804,30 @@ def render_chord_diagram_svg(chord_name: str, width: int = 230, height: int = 28
         if f_idx < num_frets:
             label_num = base_fret + f_idx
             svg.append(
-                f'<text x="{margin_left - 14}" y="{y + fret_gap * 0.62}" fill="#E5D7C3" '
-                f'font-size="13" font-weight="700" text-anchor="middle">{label_num}</text>'
+                f'<text x="{margin_left - 14}" y="{y + fret_gap * 0.62}" fill="#FFFDF9" '
+                f'font-size="14" font-weight="900" text-anchor="middle">{label_num}</text>'
             )
 
-    # 6개 기타 줄 세로선 (굵기 차등)
     string_widths = [3.0, 2.5, 2.1, 1.7, 1.3, 1.0]
     for s_idx in range(6):
         x = margin_left + s_idx * string_gap
         svg.append(
             f'<line x1="{x}" y1="{margin_top}" x2="{x}" y2="{margin_top + board_h}" '
-            f'stroke="#E2D8C8" stroke-width="{string_widths[s_idx]}" stroke-dasharray="2,0.5"/>'
+            f'stroke="#F5EDE2" stroke-width="{string_widths[s_idx]}"/>'
         )
 
-        # 상단 개방현(0) / 뮤트(X) 표시
         fret_val = frets[s_idx]
         if fret_val == 0:
             svg.append(
-                f'<text x="{x}" y="{margin_top - 12}" fill="#F3E9DC" font-size="14" '
+                f'<text x="{x}" y="{margin_top - 12}" fill="#FFFDF9" font-size="15" '
                 f'font-weight="900" text-anchor="middle">0</text>'
             )
         elif fret_val == -1:
             svg.append(
-                f'<text x="{x}" y="{margin_top - 12}" fill="#F87171" font-size="14" '
+                f'<text x="{x}" y="{margin_top - 12}" fill="#FCA5A5" font-size="15" '
                 f'font-weight="900" text-anchor="middle">X</text>'
             )
 
-    # 손가락 운지 원형 마커
     for s_idx in range(6):
         fret_val = frets[s_idx]
         finger_num = fingers[s_idx]
@@ -735,19 +838,18 @@ def render_chord_diagram_svg(chord_name: str, width: int = 230, height: int = 28
                 cy = margin_top + (rel_fret - 0.5) * fret_gap
                 fill_col = FINGER_COLORS.get(finger_num, "#FFFFFF")
                 svg.append(
-                    f'<circle cx="{cx}" cy="{cy}" r="11.5" fill="{fill_col}" stroke="#1A120D" '
+                    f'<circle cx="{cx}" cy="{cy}" r="11.5" fill="{fill_col}" stroke="#120D09" '
                     f'stroke-width="2" filter="url(#dotShadow)"/>'
                 )
                 label_txt = str(finger_num) if finger_num > 0 else "●"
                 svg.append(
-                    f'<text x="{cx}" y="{cy + 4.5}" fill="#120E0B" font-size="13" '
+                    f'<text x="{cx}" y="{cy + 4.5}" fill="#120D09" font-size="13.5" '
                     f'font-weight="900" text-anchor="middle">{label_txt}</text>'
                 )
 
-    # 하단 코드 이름
     svg.append(
-        f'<text x="{margin_left + board_w / 2}" y="{height - 14}" fill="#FBBF24" '
-        f'font-size="18" font-weight="900" text-anchor="middle">{chord_name}</text>'
+        f'<text x="{margin_left + board_w / 2}" y="{height - 14}" fill="#FCD34D" '
+        f'font-size="19" font-weight="900" text-anchor="middle">{chord_name}</text>'
     )
     svg.append("</svg>")
     return "".join(svg)
@@ -763,20 +865,20 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
     show_notes_js = "true" if show_all_notes else "false"
 
     html_code = f"""
-    <div id="fretboard-wrap" style="background:#1A130F; border:1px solid #5C3A21; border-radius:14px; padding:16px; color:#F3E9DC; font-family:'Noto Sans KR',sans-serif;">
+    <div id="fretboard-wrap" style="background:#1A130E; border:1.5px solid #6B472E; border-radius:14px; padding:16px; color:#FFFDF9; font-family:'Noto Sans KR',sans-serif;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
             <div>
-                <span style="background:#F59E0B; color:#120E0B; font-weight:900; padding:3px 10px; border-radius:8px; font-size:0.85rem;">선택 코드: {selected_chord}</span>
-                <span id="clicked-note-readout" style="margin-left:12px; color:#FBBF24; font-weight:700; font-size:0.95rem;">지판 위의 프렛을 클릭해 음을 확인하고 나만의 코드를 조합해 보세요!</span>
+                <span style="background:#F59E0B; color:#120D09; font-weight:900; padding:4px 11px; border-radius:8px; font-size:0.9rem;">선택 코드: {selected_chord}</span>
+                <span id="clicked-note-readout" style="margin-left:12px; color:#FCD34D; font-weight:800; font-size:0.96rem;">지판 위의 프렛을 클릭해 음을 확인하고 나만의 코드를 조합해 보세요!</span>
             </div>
-            <button onclick="clearCustomNotes()" style="background:#3B2416; color:#F3E9DC; border:1px solid #855836; border-radius:8px; padding:6px 12px; cursor:pointer; font-weight:700;">커스텀 선택 초기화</button>
+            <button onclick="clearCustomNotes()" style="background:#4A2D18; color:#FFFDF9; border:1.5px solid #A3704B; border-radius:8px; padding:6px 13px; cursor:pointer; font-weight:800;">커스텀 선택 초기화</button>
         </div>
         <div style="overflow-x:auto;">
             <canvas id="guitarFretboard" width="940" height="260" style="border-radius:10px; cursor:pointer; display:block; margin:0 auto;"></canvas>
         </div>
-        <div id="custom-chord-panel" style="margin-top:12px; padding:10px 14px; background:#120E0B; border:1px solid #4A3222; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div style="font-size:0.9rem;">🎸 <b>직접 선택한 구성음:</b> <span id="selected-notes-list" style="color:#34D399; font-weight:700;">없음 (지판을 클릭하세요)</span></div>
-            <div style="font-size:0.9rem;">🎵 <b>추정 코드 후보:</b> <span id="guessed-chord-name" style="color:#FBBF24; font-weight:900;">-</span></div>
+        <div id="custom-chord-panel" style="margin-top:12px; padding:11px 15px; background:#120D0A; border:1.5px solid #5C3D28; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div style="font-size:0.95rem; font-weight:700; color:#FFFDF9;">🎸 <b style="color:#FFFDF9;">직접 선택한 구성음:</b> <span id="selected-notes-list" style="color:#34D399; font-weight:900;">없음 (지판을 클릭하세요)</span></div>
+            <div style="font-size:0.95rem; font-weight:700; color:#FFFDF9;">🎵 <b style="color:#FFFDF9;">추정 코드 후보:</b> <span id="guessed-chord-name" style="color:#FCD34D; font-weight:900;">-</span></div>
         </div>
     </div>
 
@@ -785,7 +887,7 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
     const ctx = canvas.getContext('2d');
     const numFrets = 12;
     const numStrings = 6;
-    const openMidi = [64, 59, 55, 50, 45, 40]; // 위에서부터 1번줄(e) -> 6번줄(E) 시각 배치
+    const openMidi = [64, 59, 55, 50, 45, 40];
     const stringNames = ['1번줄 (e)', '2번줄 (B)', '3번줄 (G)', '4번줄 (D)', '5번줄 (A)', '6번줄 (E)'];
     const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const noteColors = {{
@@ -795,21 +897,19 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
     }};
     const fingerColors = {{1: '#FBBF24', 2: '#34D399', 3: '#60A5FA', 4: '#F472B6'}};
 
-    // DB는 [6번줄..1번줄] 순서이므로 화면 표시용 [1번줄..6번줄]로 뒤집기
     const presetFrets = {frets_json}.slice().reverse();
     const presetFingers = {fingers_json}.slice().reverse();
     const showAllNotes = {show_notes_js};
 
-    // 사용자 클릭 선택 상태: stringIdx(0..5) -> fret(0..12)
     let customSelections = {{}};
 
-    const padLeft = 72;
+    const padLeft = 78;
     const padTop = 28;
     const padRight = 24;
     const padBottom = 34;
     const boardW = canvas.width - padLeft - padRight;
     const boardH = canvas.height - padTop - padBottom;
-    const fretW = boardW / (numFrets + 1); // 0프렛(개방현) 포함
+    const fretW = boardW / (numFrets + 1);
     const stringH = boardH / (numStrings - 1);
 
     function playPluck(midiNote) {{
@@ -832,7 +932,6 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
     function drawBoard() {{
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        // 나무 지판 그라데이션
         const grad = ctx.createLinearGradient(padLeft + fretW, 0, canvas.width - padRight, 0);
         grad.addColorStop(0, '#5C3822');
         grad.addColorStop(0.5, '#73462A');
@@ -840,13 +939,11 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
         ctx.fillStyle = grad;
         ctx.fillRect(padLeft + fretW, padTop - 10, boardW - fretW, boardH + 20);
 
-        // 개방현 영역 배경
         ctx.fillStyle = '#231914';
         ctx.fillRect(padLeft, padTop - 10, fretW, boardH + 20);
 
-        // 포지션 마커 인레이 (3, 5, 7, 9, 12프렛)
         const inlays = [3, 5, 7, 9, 12];
-        ctx.fillStyle = 'rgba(243, 233, 220, 0.25)';
+        ctx.fillStyle = 'rgba(255, 253, 249, 0.28)';
         inlays.forEach(f => {{
             const cx = padLeft + (f + 0.5) * fretW;
             if (f === 12) {{
@@ -857,10 +954,9 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
             }}
         }});
 
-        // 프렛 세로선 및 하단 프렛 번호
         for (let f = 0; f <= numFrets + 1; f++) {{
             const x = padLeft + f * fretW;
-            ctx.strokeStyle = (f === 1) ? '#F3E9DC' : '#B8A894';
+            ctx.strokeStyle = (f === 1) ? '#FFFDF9' : '#D5C3AC';
             ctx.lineWidth = (f === 1) ? 5 : 2;
             ctx.beginPath();
             ctx.moveTo(x, padTop - 10);
@@ -868,68 +964,63 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
             ctx.stroke();
 
             if (f <= numFrets) {{
-                ctx.fillStyle = '#CBBBA6';
-                ctx.font = 'bold 12px JetBrains Mono, sans-serif';
+                ctx.fillStyle = '#FFFDF9';
+                ctx.font = '800 12px JetBrains Mono, sans-serif';
                 ctx.textAlign = 'center';
                 ctx.fillText(f === 0 ? 'OPEN' : f + 'fr', padLeft + (f + 0.5) * fretW, padTop + boardH + 26);
             }}
         }}
 
-        // 6개 기타 줄 가로선 및 왼쪽 줄 이름
         for (let s = 0; s < numStrings; s++) {{
             const y = padTop + s * stringH;
-            ctx.fillStyle = '#E5D7C3';
-            ctx.font = 'bold 11px Noto Sans KR, sans-serif';
+            ctx.fillStyle = '#FFFDF9';
+            ctx.font = '800 12px Noto Sans KR, sans-serif';
             ctx.textAlign = 'right';
             ctx.fillText(stringNames[s], padLeft - 8, y + 4);
 
-            ctx.strokeStyle = '#E6DCCD';
-            ctx.lineWidth = 1.2 + s * 0.42;
+            ctx.strokeStyle = '#FFFDF9';
+            ctx.lineWidth = 1.3 + s * 0.42;
             ctx.beginPath();
             ctx.moveTo(padLeft, y);
             ctx.lineTo(padLeft + boardW, y);
             ctx.stroke();
 
-            // 전체 음계 표시 옵션
             if (showAllNotes) {{
                 for (let f = 0; f <= numFrets; f++) {{
                     const midi = openMidi[s] + f;
                     const nName = noteNames[midi % 12];
                     const cx = padLeft + (f + 0.5) * fretW;
                     ctx.fillStyle = noteColors[nName] || '#888';
-                    ctx.globalAlpha = 0.28;
+                    ctx.globalAlpha = 0.42;
                     ctx.beginPath();
-                    ctx.arc(cx, y, 10, 0, Math.PI * 2);
+                    ctx.arc(cx, y, 10.5, 0, Math.PI * 2);
                     ctx.fill();
-                    ctx.globalAlpha = 0.85;
-                    ctx.fillStyle = '#F3E9DC';
-                    ctx.font = '10px JetBrains Mono, sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.fillText(nName, cx, y + 3.5);
                     ctx.globalAlpha = 1.0;
+                    ctx.fillStyle = '#FFFDF9';
+                    ctx.font = '800 10.5px JetBrains Mono, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(nName, cx, y + 3.8);
                 }}
             }}
 
-            // 선택된 프리셋 코드 운지 표시
             const pf = presetFrets[s];
             const pFinger = presetFingers[s];
             if (pf >= 0) {{
                 const cx = padLeft + (pf + 0.5) * fretW;
-                ctx.fillStyle = pf === 0 ? '#10B981' : (fingerColors[pFinger] || '#FBBF24');
+                ctx.fillStyle = pf === 0 ? '#34D399' : (fingerColors[pFinger] || '#FBBF24');
                 ctx.beginPath();
-                ctx.arc(cx, y, 13, 0, Math.PI * 2);
+                ctx.arc(cx, y, 13.5, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.strokeStyle = '#120E0B';
-                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#120D09';
+                ctx.lineWidth = 2.2;
                 ctx.stroke();
 
-                ctx.fillStyle = '#120E0B';
-                ctx.font = '900 12px Noto Sans KR, sans-serif';
+                ctx.fillStyle = '#120D09';
+                ctx.font = '900 12.5px Noto Sans KR, sans-serif';
                 ctx.textAlign = 'center';
-                ctx.fillText(pf === 0 ? '0' : (pFinger > 0 ? pFinger : '●'), cx, y + 4);
+                ctx.fillText(pf === 0 ? '0' : (pFinger > 0 ? pFinger : '●'), cx, y + 4.5);
             }}
 
-            // 사용자 직접 클릭 음 표시 (이중 테두리 강조)
             if (customSelections[s] !== undefined) {{
                 const cf = customSelections[s];
                 const cx = padLeft + (cf + 0.5) * fretW;
@@ -937,14 +1028,14 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
                 const nName = noteNames[midi % 12];
                 ctx.fillStyle = '#FFFFFF';
                 ctx.beginPath();
-                ctx.arc(cx, y, 14, 0, Math.PI * 2);
+                ctx.arc(cx, y, 14.5, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.strokeStyle = '#EF4444';
                 ctx.lineWidth = 3;
                 ctx.stroke();
 
-                ctx.fillStyle = '#120E0B';
-                ctx.font = '900 11px JetBrains Mono, sans-serif';
+                ctx.fillStyle = '#120D09';
+                ctx.font = '900 11.5px JetBrains Mono, sans-serif';
                 ctx.textAlign = 'center';
                 ctx.fillText(nName, cx, y + 4);
             }}
@@ -967,7 +1058,6 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
         }}
         listEl.textContent = notes.join(' - ');
 
-        // 간단한 메이저/마이너 트라이어드 매칭
         let matched = [];
         for (let r = 0; r < 12; r++) {{
             const root = noteNames[r];
@@ -1026,24 +1116,24 @@ def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool 
 # ==============================================================================
 def render_metronome_widget(default_bpm: int = 90):
     metro_html = f"""
-    <div style="background:linear-gradient(135deg,#241913,#160F0B); border:1px solid #5C3A21; border-radius:14px; padding:18px; color:#F3E9DC; font-family:'Noto Sans KR',sans-serif;">
+    <div style="background:linear-gradient(135deg,#251912,#160F0B); border:1.5px solid #6B472E; border-radius:14px; padding:18px; color:#FFFDF9; font-family:'Noto Sans KR',sans-serif;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
             <div>
-                <div style="font-size:1.1rem; font-weight:900; color:#FBBF24;">⏱️ 스튜디오 정밀 메트로놈</div>
-                <div style="font-size:0.85rem; color:#CBBBA6;">강박(1박)과 약박을 구분하여 정확한 리듬감을 훈련합니다.</div>
+                <div style="font-size:1.15rem; font-weight:900; color:#FCD34D;">⏱️ 스튜디오 정밀 메트로놈</div>
+                <div style="font-size:0.9rem; color:#EFE3D2; font-weight:600;">강박(1박)과 약박을 구분하여 정확한 리듬감을 훈련합니다.</div>
             </div>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <label style="font-size:0.85rem;">BPM:
-                    <input id="metroBpm" type="number" min="40" max="220" value="{default_bpm}" style="width:68px; background:#120E0B; color:#FBBF24; border:1px solid #855836; border-radius:6px; padding:5px; font-weight:900; text-align:center;">
+                <label style="font-size:0.9rem; font-weight:800; color:#FFFDF9;">BPM:
+                    <input id="metroBpm" type="number" min="40" max="220" value="{default_bpm}" style="width:72px; background:#120D0A; color:#FCD34D; border:1.5px solid #A3704B; border-radius:6px; padding:5px; font-weight:900; text-align:center;">
                 </label>
-                <label style="font-size:0.85rem;">박자:
-                    <select id="metroBeats" style="background:#120E0B; color:#F3E9DC; border:1px solid #855836; border-radius:6px; padding:5px; font-weight:700;">
+                <label style="font-size:0.9rem; font-weight:800; color:#FFFDF9;">박자:
+                    <select id="metroBeats" style="background:#120D0A; color:#FFFDF9; border:1.5px solid #A3704B; border-radius:6px; padding:5px; font-weight:800;">
                         <option value="4" selected>4/4 박자</option>
                         <option value="3">3/4 박자</option>
                         <option value="6">6/8 박자</option>
                     </select>
                 </label>
-                <button id="metroToggleBtn" onclick="toggleMetronome()" style="background:#F59E0B; color:#120E0B; border:none; border-radius:8px; padding:8px 18px; font-weight:900; cursor:pointer;">▶ 시작</button>
+                <button id="metroToggleBtn" onclick="toggleMetronome()" style="background:#F59E0B; color:#120D09; border:1.5px solid #FFFBEB; border-radius:8px; padding:8px 18px; font-weight:900; cursor:pointer;">▶ 시작</button>
             </div>
         </div>
         <div id="beatLights" style="display:flex; gap:12px; margin-top:14px; justify-content:center;"></div>
@@ -1062,16 +1152,16 @@ def render_metronome_widget(default_bpm: int = 90):
         for (let i = 0; i < beats; i++) {{
             const dot = document.createElement('div');
             dot.id = 'beat-dot-' + i;
-            dot.style.width = '36px';
-            dot.style.height = '36px';
+            dot.style.width = '38px';
+            dot.style.height = '38px';
             dot.style.borderRadius = '50%';
-            dot.style.background = '#2A1E17';
-            dot.style.border = '2px solid #5C3A21';
+            dot.style.background = '#2D1F17';
+            dot.style.border = '2px solid #8A5B3B';
             dot.style.display = 'flex';
             dot.style.alignItems = 'center';
             dot.style.justifyContent = 'center';
             dot.style.fontWeight = '900';
-            dot.style.color = '#CBBBA6';
+            dot.style.color = '#FFFDF9';
             dot.textContent = (i + 1);
             container.appendChild(dot);
         }}
@@ -1096,15 +1186,15 @@ def render_metronome_widget(default_bpm: int = 90):
         for (let i = 0; i < beats; i++) {{
             const el = document.getElementById('beat-dot-' + i);
             if (el) {{
-                el.style.background = '#2A1E17';
-                el.style.color = '#CBBBA6';
+                el.style.background = '#2D1F17';
+                el.style.color = '#FFFDF9';
                 el.style.transform = 'scale(1.0)';
             }}
         }}
         const activeEl = document.getElementById('beat-dot-' + currentBeat);
         if (activeEl) {{
-            activeEl.style.background = currentBeat === 0 ? '#F59E0B' : '#10B981';
-            activeEl.style.color = '#120E0B';
+            activeEl.style.background = currentBeat === 0 ? '#FBBF24' : '#34D399';
+            activeEl.style.color = '#120D09';
             activeEl.style.transform = 'scale(1.18)';
         }}
         playClick(currentBeat === 0);
@@ -1118,6 +1208,7 @@ def render_metronome_widget(default_bpm: int = 90):
             isRunning = false;
             btn.textContent = '▶ 시작';
             btn.style.background = '#F59E0B';
+            btn.style.color = '#120D09';
         }} else {{
             renderLights();
             currentBeat = 0;
@@ -1140,27 +1231,23 @@ def render_metronome_widget(default_bpm: int = 90):
 
 
 # ==============================================================================
-# 7. AI 영상 및 오디오 분석 엔진 (OpenCV + Librosa + 크로마 템플릿 매칭)
+# 7. AI 영상 및 오디오 분석 엔진
 # ==============================================================================
 def build_chord_templates():
-    """12음 크로마 벡터 기반 코드 템플릿 생성 (Major, Minor, 7th)"""
     templates = {}
     for root_idx, root_name in enumerate(NOTE_NAMES_SHARP):
-        # Major (1, 3, 5)
         vec_maj = np.zeros(12)
         vec_maj[root_idx] = 1.0
         vec_maj[(root_idx + 4) % 12] = 0.85
         vec_maj[(root_idx + 7) % 12] = 0.85
         templates[root_name] = vec_maj / np.linalg.norm(vec_maj)
 
-        # Minor (1, b3, 5)
         vec_min = np.zeros(12)
         vec_min[root_idx] = 1.0
         vec_min[(root_idx + 3) % 12] = 0.85
         vec_min[(root_idx + 7) % 12] = 0.85
         templates[f"{root_name}m"] = vec_min / np.linalg.norm(vec_min)
 
-        # Dominant 7 (1, 3, 5, b7)
         vec_7 = np.zeros(12)
         vec_7[root_idx] = 1.0
         vec_7[(root_idx + 4) % 12] = 0.8
@@ -1179,11 +1266,6 @@ def format_mmss(seconds: float) -> str:
 
 
 def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: float = 2.0):
-    """
-    업로드된 동영상 파일을 임시 저장 후:
-    1) OpenCV로 영상 메타데이터, 프레임 샘플링, 기타 넥(직선 에지/프렛) 및 피부톤(왼손 운지 영역) 탐지
-    2) Librosa로 오디오 추출, 크로마그램(음정 에너지) 기반 시간대별 코드 추정, BPM/박자 분석
-    """
     result = {
         "duration": 0.0,
         "fps": 0.0,
@@ -1204,7 +1286,6 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
             tmp.write(video_bytes)
             tmp_path = tmp.name
 
-        # --- A. OpenCV 영상 프레임 및 기타 넥/운지 영역 분석 ---
         cap = cv2.VideoCapture(tmp_path)
         if not cap.isOpened():
             raise RuntimeError("동영상 디코더를 열 수 없습니다. MP4(H.264) 형식으로 변환 후 다시 시도해 주세요.")
@@ -1219,7 +1300,6 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
         result["resolution"] = f"{width}x{height}"
         result["duration"] = round(duration, 2)
 
-        # 최대 6개 대표 프레임 샘플링 (넥 직선 구조 및 피부톤 ROI 검출)
         sample_count = min(6, max(1, int(duration // 3) + 1))
         sample_times = np.linspace(0.5, max(0.5, duration - 0.5), sample_count) if duration > 1 else [0.0]
 
@@ -1233,12 +1313,10 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
             if not ret or frame is None:
                 continue
 
-            # 리사이즈 (메모리 최적화)
             scale = 480.0 / max(1, frame.shape[1])
             small = cv2.resize(frame, (480, max(180, int(frame.shape[0] * scale))))
             annotated = small.copy()
 
-            # 1) Canny Edge + HoughLinesP로 기타 넥/줄 직선 탐지
             gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
             edges = cv2.Canny(gray, 60, 160)
             lines = cv2.HoughLinesP(edges, 1, np.pi / 180, threshold=70, minLineLength=90, maxLineGap=12)
@@ -1248,7 +1326,6 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
                     x1, y1, x2, y2 = line[0]
                     cv2.line(annotated, (x1, y1), (x2, y2), (11, 158, 245), 2)
 
-            # 2) YCrCb 피부색 영역 기반 왼손 운지 ROI 탐지
             ycrcb = cv2.cvtColor(small, cv2.COLOR_BGR2YCrCb)
             skin_mask = cv2.inRange(ycrcb, np.array([0, 133, 77]), np.array([255, 173, 127]))
             skin_mask = cv2.GaussianBlur(skin_mask, (7, 7), 0)
@@ -1274,7 +1351,6 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
 
         cap.release()
 
-        # 영상 분석 인사이트 생성
         if neck_detected_count > 0:
             result["vision_notes"].append(f"샘플 프레임 {len(result['sampled_frames'])}장 중 {neck_detected_count}장에서 기타 넥/현의 직선 구조가 탐지되었습니다.")
         else:
@@ -1285,21 +1361,17 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
             pos_desc = "로우 프렛(개방 코드 영역)" if avg_x > 0.55 or avg_x < 0.45 else "미들 프렛(바레/하이 코드 영역)"
             result["vision_notes"].append(f"운지 손 영역(ROI) 검출 결과: 주로 **{pos_desc}** 중심의 운지가 추정됩니다.")
 
-        # --- B. Librosa 오디오 주파수/크로마/BPM 분석 ---
         if LIBROSA_AVAILABLE:
             try:
                 y, sr = librosa.load(tmp_path, sr=22050, mono=True, duration=180.0)
                 if len(y) > sr * 0.5:
                     result["audio_analyzed"] = True
-                    # 하모닉 성분 분리로 타악기/피킹 노이즈 제거
                     y_harmonic, _ = librosa.effects.hpss(y)
 
-                    # BPM 추정
                     tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
                     bpm_val = float(tempo[0]) if isinstance(tempo, (list, np.ndarray)) else float(tempo)
                     result["bpm"] = int(round(bpm_val)) if 45 <= bpm_val <= 210 else 100
 
-                    # CQT 크로마그램 추출
                     chroma = librosa.feature.chroma_cqt(y=y_harmonic, sr=sr, hop_length=512)
                     result["chroma_summary"] = np.mean(chroma, axis=1)
                     times = librosa.frames_to_time(np.arange(chroma.shape[1]), sr=sr, hop_length=512)
@@ -1331,7 +1403,6 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
                                 else:
                                     conf_label = "낮음(추정)"
 
-                                # 연속 동일 코드 병합 처리
                                 if prev_chord == best_chord and timeline_rows:
                                     timeline_rows[-1]["종료(초)"] = round(end_t, 1)
                                 else:
@@ -1367,7 +1438,7 @@ def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: floa
 
 
 # ==============================================================================
-# 8. 유튜브 학습 정보 및 자막 기반 코드 추출기 (공식 공개 정보만 안전하게 활용)
+# 8. 유튜브 학습 정보 및 자막 기반 코드 추출기
 # ==============================================================================
 def extract_youtube_id(url: str) -> str:
     patterns = [
@@ -1388,7 +1459,6 @@ def fetch_youtube_study_info(url: str):
 
     info = {"video_id": vid, "title": "제목 정보 없음", "author": "채널 정보 없음", "chords_timeline": [], "transcript_preview": "", "error": None}
 
-    # 1) 공개 oEmbed API로 영상 제목/채널명 조회
     try:
         oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={vid}&format=json"
         req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
@@ -1399,7 +1469,6 @@ def fetch_youtube_study_info(url: str):
     except Exception:
         pass
 
-    # 2) 공개 자막이 존재하는 경우 자막에서 코드 기호와 타임스탬프 추출
     if YT_TRANSCRIPT_AVAILABLE:
         try:
             transcript_list = YouTubeTranscriptApi.get_transcript(vid, languages=["ko", "en", "ja"])
@@ -1410,7 +1479,6 @@ def fetch_youtube_study_info(url: str):
                 start_sec = float(entry.get("start", 0.0))
                 preview_lines.append(f"[{format_mmss(start_sec)}] {txt}")
                 found_chords = chord_pattern.findall(txt)
-                # 자막 내 유효 코드 필터링
                 valid_found = [c for c in found_chords if c in CHORD_DB]
                 if valid_found:
                     info["chords_timeline"].append(
@@ -1443,7 +1511,6 @@ def generate_ascii_tab(chord_sequence: list, pattern_style: str = "기본 8비�
 
     for ch in chord_sequence:
         data = CHORD_DB.get(ch, CHORD_DB["C"])
-        # frets는 [6(E), 5(A), 4(D), 3(G), 2(B), 1(e)] -> 타브는 위에서부터 1(e)~6(E)
         rev_frets = list(reversed(data["frets"]))
         f_strs = ["x" if f == -1 else str(f) for f in rev_frets]
 
@@ -1453,7 +1520,6 @@ def generate_ascii_tab(chord_sequence: list, pattern_style: str = "기본 8비�
                 v = f_strs[i].ljust(2, "-")
                 lines[i] += f"-{v}--{v}--{v}--{v}-|"
         elif pattern_style == "감성 아르페지오 (P-i-m-a)":
-            # 근음 -> 3번줄 -> 2번줄 -> 1번줄 순차 아르페지오
             bass_idx = 5 if rev_frets[5] != -1 else (4 if rev_frets[4] != -1 else 3)
             for i in range(6):
                 step1 = f_strs[i].ljust(2, "-") if i == bass_idx else "--"
@@ -1461,7 +1527,7 @@ def generate_ascii_tab(chord_sequence: list, pattern_style: str = "기본 8비�
                 step3 = f_strs[i].ljust(2, "-") if i == 1 else "--"
                 step4 = f_strs[i].ljust(2, "-") if i == 0 else "--"
                 lines[i] += f"-{step1}-{step2}-{step3}-{step4}-|"
-        else:  # 파워 코드 / 뮤트 리듬
+        else:
             for i in range(6):
                 v = f_strs[i].ljust(2, "-") if i >= 3 else "--"
                 lines[i] += f"-{v}-x--{v}-x--|"
@@ -1495,8 +1561,8 @@ with st.sidebar:
         """
         <div style="text-align:center; padding:12px 6px 18px 6px;">
             <div style="font-size:2.1rem;">🎸</div>
-            <div style="font-size:1.35rem; font-weight:900; color:#FBBF24; letter-spacing:1px;">GUITAR LAB</div>
-            <div style="font-size:0.8rem; color:#CBBBA6;">AI 기타 학습 스튜디오</div>
+            <div style="font-size:1.4rem; font-weight:900; color:#FCD34D; letter-spacing:1px;">GUITAR LAB</div>
+            <div style="font-size:0.88rem; color:#EFE3D2; font-weight:700;">AI 기타 학습 스튜디오</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1524,9 +1590,9 @@ with st.sidebar:
     st.markdown(
         f"""
         <div class="studio-card" style="padding:14px;">
-            <div style="font-size:0.8rem; color:#CBBBA6; margin-bottom:6px;">📊 나의 스튜디오 요약</div>
-            <div style="font-size:0.95rem; font-weight:700;">누적 연습: <span style="color:#FBBF24;">{total_mins}분</span></div>
-            <div style="font-size:0.95rem; font-weight:700;">학습 코드: <span style="color:#34D399;">{practiced_chords_cnt}종</span></div>
+            <div style="font-size:0.9rem; color:#FCD34D; font-weight:800; margin-bottom:6px;">📊 나의 스튜디오 요약</div>
+            <div style="font-size:0.98rem; font-weight:800; color:#FFFDF9;">누적 연습: <span style="color:#FCD34D; font-weight:900;">{total_mins}분</span></div>
+            <div style="font-size:0.98rem; font-weight:800; color:#FFFDF9;">학습 코드: <span style="color:#34D399; font-weight:900;">{practiced_chords_cnt}종</span></div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1536,16 +1602,13 @@ with st.sidebar:
 # 12. 메뉴별 화면 구현
 # ==============================================================================
 
-# ------------------------------------------------------------------------------
-# ① 홈
-# ------------------------------------------------------------------------------
 if menu == "① 홈":
     st.markdown(
         """
         <div class="studio-hero">
             <span class="studio-badge">AI GUITAR LEARNING STUDIO</span>
-            <h1 style="margin:4px 0 10px 0; font-size:2.1rem; color:#F3E9DC;">GUITAR LAB – AI 기타 학습 플랫폼</h1>
-            <p style="font-size:1.05rem; color:#E5D7C3; margin-bottom:0;">
+            <h1 style="margin:4px 0 10px 0; font-size:2.1rem; font-weight:900;">GUITAR LAB – AI 기타 학습 플랫폼</h1>
+            <p style="font-size:1.05rem; font-weight:700; margin-bottom:0;">
                 기타 연주 영상을 업로드하면 AI가 오디오 주파수와 지판 운지 화면을 함께 분석해 <b>실시간 코드 진행, 시간대별 코드 다이어그램, 타브 악보, 맞춤형 연습 가이드</b>까지 한 번에 제공합니다.
             </p>
         </div>
@@ -1565,8 +1628,8 @@ if menu == "① 홈":
         st.markdown(
             """
             <div class="studio-card">
-                <h4 style="color:#FBBF24;">1. 영상 업로드 & 코드 동기화</h4>
-                <p style="font-size:0.92rem; color:#D6C7B2;">
+                <h4>1. 영상 업로드 & 코드 동기화</h4>
+                <p style="font-size:0.95rem; font-weight:700;">
                     연주 영상을 올리면 시간대별 추정 코드와 신뢰도를 표로 정리하고, 영상 재생 시점에 맞춰 하단 코드 다이어그램이 자동으로 연동됩니다.
                 </p>
             </div>
@@ -1577,8 +1640,8 @@ if menu == "① 홈":
         st.markdown(
             """
             <div class="studio-card">
-                <h4 style="color:#34D399;">2. 로즈우드 지판 & 운지 시각화</h4>
-                <p style="font-size:0.92rem; color:#D6C7B2;">
+                <h4>2. 로즈우드 지판 & 운지 시각화</h4>
+                <p style="font-size:0.95rem; font-weight:700;">
                     1~4번 손가락 번호를 색상으로 구분한 직관적인 코드 다이어그램과 12프렛 인터랙티브 지판으로 음계와 커스텀 보이싱을 익힙니다.
                 </p>
             </div>
@@ -1589,8 +1652,8 @@ if menu == "① 홈":
         st.markdown(
             """
             <div class="studio-card">
-                <h4 style="color:#60A5FA;">3. 메트로놈 전환 연습 & 타브 악보</h4>
-                <p style="font-size:0.92rem; color:#D6C7B2;">
+                <h4>3. 메트로놈 전환 연습 & 타브 악보</h4>
+                <p style="font-size:0.95rem; font-weight:700;">
                     분석된 코드 진행을 바탕으로 6줄 타브 악보를 즉시 생성하고, 정밀 메트로놈과 함께 코드 전환 속도를 단계별로 끌어올립니다.
                 </p>
             </div>
@@ -1607,9 +1670,6 @@ if menu == "① 홈":
                 unsafe_allow_html=True,
             )
 
-# ------------------------------------------------------------------------------
-# ② AI 영상 분석
-# ------------------------------------------------------------------------------
 elif menu == "② AI 영상 분석":
     st.markdown("## 🎬 AI 기타 연주 영상 & 오디오 분석")
     st.caption("연주 영상(MP4, MOV)을 업로드하면 오디오 크로마그램(화성 주파수)과 영상 프레임(넥·운지 손 영역)을 결합해 코드 진행과 시간대를 추정합니다.")
@@ -1656,7 +1716,6 @@ elif menu == "② AI 영상 분석":
                         if not res.get("error"):
                             log_practice(3, "영상분석", "AI 영상 분석", "보통")
 
-        # 분석 결과 및 영상-코드 동기화 뷰어
         res = st.session_state.get("analysis_result")
         if st.session_state.get("video_bytes") is not None:
             st.markdown("---")
@@ -1675,7 +1734,6 @@ elif menu == "② AI 영상 분석":
                 st.markdown("#### 🎸 현재 구간 코드 및 운지 다이어그램")
                 if res and res.get("timeline"):
                     timeline_list = res["timeline"]
-                    # 현재 seek 시간에 해당하는 코드 찾기
                     cur_seek = st.session_state["video_seek_sec"]
                     active_idx = 0
                     for idx, item in enumerate(timeline_list):
@@ -1695,10 +1753,10 @@ elif menu == "② AI 영상 분석":
                             f"""
                             <div class="studio-card">
                                 <div class="studio-badge">재생 구간 {active_item['시간']}</div>
-                                <h3 style="color:#FBBF24; margin:4px 0;">{active_chord}</h3>
-                                <p style="font-size:0.88rem; margin-bottom:6px;"><b>신뢰도:</b> {active_item['신뢰도']} (보조 후보: {active_item['보조 후보']})</p>
-                                <p style="font-size:0.88rem; margin-bottom:6px;"><b>구성음:</b> {', '.join(c_meta.get('notes', ['추정 음정']))}</p>
-                                <p style="font-size:0.84rem; color:#CBBBA6;">{c_meta.get('tips', '영상의 왼손 운지 위치와 오디오 화성 에너지를 결합해 추정한 코드입니다.')}</p>
+                                <h3 style="margin:4px 0;">{active_chord}</h3>
+                                <p style="font-size:0.92rem; margin-bottom:6px;"><b>신뢰도:</b> {active_item['신뢰도']} (보조 후보: {active_item['보조 후보']})</p>
+                                <p style="font-size:0.92rem; margin-bottom:6px;"><b>구성음:</b> <span style="color:#34D399; font-weight:800;">{', '.join(c_meta.get('notes', ['추정 음정']))}</span></p>
+                                <p style="font-size:0.88rem; color:#EFE3D2;">{c_meta.get('tips', '영상의 왼손 운지 위치와 오디오 화성 에너지를 결합해 추정한 코드입니다.')}</p>
                             </div>
                             """,
                             unsafe_allow_html=True,
@@ -1731,7 +1789,6 @@ elif menu == "② AI 영상 분석":
                         key="chord_table_editor",
                     )
 
-                    # 수정 사항 반영 및 내보내기
                     exp_c1, exp_c2, exp_c3 = st.columns(3)
                     with exp_c1:
                         csv_data = edited_df.to_csv(index=False).encode("utf-8-sig")
@@ -1757,10 +1814,9 @@ elif menu == "② AI 영상 분석":
                             )
                             st.success("⑥ 나만의 노래 연습 목록에 저장되었습니다!")
 
-                # 영상 비전 분석 프레임 및 가이드
                 with st.expander("🔬 영상 프레임 넥/운지 ROI 검출 결과 및 초보자 연습 가이드 보기", expanded=True):
                     for note in res["vision_notes"]:
-                        st.markdown(f"- {note}")
+                        st.markdown(f"- **{note}**")
                     if res["sampled_frames"]:
                         f_cols = st.columns(min(3, len(res["sampled_frames"])))
                         for i, (t_str, rgb_img) in enumerate(res["sampled_frames"]):
@@ -1794,8 +1850,8 @@ elif menu == "② AI 영상 분석":
                             f"""
                             <div class="studio-card">
                                 <div class="studio-badge">YOUTUBE STUDY DATA</div>
-                                <h4 style="color:#FBBF24; margin:4px 0;">{yt_data['title']}</h4>
-                                <p style="font-size:0.9rem; color:#CBBBA6;">채널: {yt_data['author']} | Video ID: {yt_data['video_id']}</p>
+                                <h4 style="margin:4px 0;">{yt_data['title']}</h4>
+                                <p style="font-size:0.95rem; font-weight:700;">채널: {yt_data['author']} | Video ID: {yt_data['video_id']}</p>
                             </div>
                             """,
                             unsafe_allow_html=True,
@@ -1808,9 +1864,6 @@ elif menu == "② AI 영상 분석":
                         with st.expander("📝 추출된 자막 원문 미리보기"):
                             st.text(yt_data["transcript_preview"])
 
-# ------------------------------------------------------------------------------
-# ③ 기타 코드 사전 (+ 인터랙티브 12프렛 지판)
-# ------------------------------------------------------------------------------
 elif menu == "③ 기타 코드 사전":
     st.markdown("## 📖 기타 코드 사전 & 인터랙티브 12프렛 지판")
 
@@ -1845,7 +1898,6 @@ elif menu == "③ 기타 코드 사전":
     st.session_state["selected_dict_chord"] = selected_chord
     c_data = CHORD_DB[selected_chord]
 
-    # 상단 코드 상세 카드
     left_diag, right_info = st.columns([1, 1.8])
     with left_diag:
         st.markdown(
@@ -1854,7 +1906,7 @@ elif menu == "③ 기타 코드 사전":
         )
         st.markdown(
             """
-            <div style="display:flex; justify-content:space-around; font-size:0.82rem; background:#1E1713; padding:8px; border-radius:10px; border:1px solid #4A3222;">
+            <div style="display:flex; justify-content:space-around; font-size:0.88rem; font-weight:800; color:#FFFDF9; background:#1E1510; padding:9px; border-radius:10px; border:1.5px solid #6B472E;">
                 <span>🟡 <b>1번</b>: 검지</span>
                 <span>🟢 <b>2번</b>: 중지</span>
                 <span>🔵 <b>3번</b>: 약지</span>
@@ -1865,7 +1917,6 @@ elif menu == "③ 기타 코드 사전":
         )
 
     with right_info:
-        # 줄별 연주/뮤트 상태 표 생성
         string_rows = []
         for idx in range(6):
             fr = c_data["frets"][idx]
@@ -1886,11 +1937,11 @@ elif menu == "③ 기타 코드 사전":
             f"""
             <div class="studio-card">
                 <span class="studio-badge">난이도: {c_data['difficulty']}</span>
-                <h2 style="color:#FBBF24; margin:4px 0 10px 0;">{c_data['full_name']}</h2>
-                <p style="font-size:1rem;"><b>🎵 구성음 (Triad/7th):</b> <span style="color:#34D399; font-weight:700;">{' - '.join(c_data['notes'])}</span></p>
-                <p style="font-size:1rem;"><b>🔄 비슷한 대체 코드:</b> {', '.join(c_data['alternatives'])}</p>
-                <div style="background:#140F0C; border-left:4px solid #F59E0B; padding:10px 14px; border-radius:6px; margin-top:10px;">
-                    <b>💡 연습할 때 주의할 점:</b><br>{c_data['tips']}
+                <h2 style="margin:4px 0 10px 0;">{c_data['full_name']}</h2>
+                <p style="font-size:1.02rem;"><b>🎵 구성음 (Triad/7th):</b> <span style="color:#34D399; font-weight:900;">{' - '.join(c_data['notes'])}</span></p>
+                <p style="font-size:1.02rem;"><b>🔄 비슷한 대체 코드:</b> <span style="color:#FCD34D; font-weight:800;">{', '.join(c_data['alternatives'])}</span></p>
+                <div style="background:#140E0B; border-left:4px solid #FBBF24; padding:12px 15px; border-radius:6px; margin-top:10px; font-weight:700;">
+                    <b style="color:#FCD34D;">💡 연습할 때 주의할 점:</b><br>{c_data['tips']}
                 </div>
             </div>
             """,
@@ -1906,13 +1957,9 @@ elif menu == "③ 기타 코드 사전":
     st.markdown("### 🎸 인터랙티브 12프렛 기타 지판 (클릭하여 음 들어보기 & 커스텀 코드 조합)")
     render_interactive_fretboard_html(selected_chord, show_all_notes=show_all_scale)
 
-# ------------------------------------------------------------------------------
-# ④ 코드 연습실
-# ------------------------------------------------------------------------------
 elif menu == "④ 코드 연습실":
     st.markdown("## 🎯 단계별 코드 연습실 & 메트로놈")
 
-    # 실시간 메트로놈 상단 배치
     render_metronome_widget(default_bpm=85)
     st.markdown("---")
 
@@ -1951,7 +1998,6 @@ elif menu == "④ 코드 연습실":
         curr_ch = seq_list[cur_idx]
         next_ch = seq_list[next_idx]
 
-        # 진행 바 표시
         step_cols = st.columns(len(seq_list))
         for i, ch in enumerate(seq_list):
             if i == cur_idx:
@@ -1968,15 +2014,15 @@ elif menu == "④ 코드 연습실":
         st.markdown("<br>", unsafe_allow_html=True)
         vis_c1, vis_c2, vis_c3 = st.columns([1, 0.6, 1])
         with vis_c1:
-            st.markdown(f"<h4 style='text-align:center; color:#FBBF24;'>현재 연주: {curr_ch}</h4>", unsafe_allow_html=True)
+            st.markdown(f"<h4 style='text-align:center; color:#FCD34D; font-weight:900;'>현재 연주: {curr_ch}</h4>", unsafe_allow_html=True)
             st.markdown(f'<div class="studio-card" style="text-align:center;">{render_chord_diagram_svg(curr_ch, 230, 285)}</div>', unsafe_allow_html=True)
         with vis_c2:
             st.markdown(
                 f"""
-                <div style="text-align:center; padding-top:85px;">
-                    <div style="font-size:2.4rem; color:#F59E0B;">➔</div>
-                    <div style="font-size:0.9rem; color:#CBBBA6;">전환 여유: <b>{trans_sec}초</b></div>
-                    <div style="font-size:0.82rem; color:#34D399; margin-top:8px;">다음 코드 미리 보기</div>
+                <div style="text-align:center; padding-top:85px; font-weight:800; color:#FFFDF9;">
+                    <div style="font-size:2.4rem; color:#FBBF24;">➔</div>
+                    <div style="font-size:0.95rem;">전환 여유: <b style="color:#FCD34D;">{trans_sec}초</b></div>
+                    <div style="font-size:0.88rem; color:#34D399; margin-top:8px;">다음 코드 미리 보기</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -1989,7 +2035,7 @@ elif menu == "④ 코드 연습실":
                     log_practice(max(2, 10 // len(set(seq_list))), c_item, "코드 전환 연습", "보통")
                 st.success("코드 전환 연습 시간이 학습 통계에 저장되었습니다!")
         with vis_c3:
-            st.markdown(f"<h4 style='text-align:center; color:#34D399;'>다음 코드: {next_ch}</h4>", unsafe_allow_html=True)
+            st.markdown(f"<h4 style='text-align:center; color:#34D399; font-weight:900;'>다음 코드: {next_ch}</h4>", unsafe_allow_html=True)
             st.markdown(f'<div class="studio-card" style="text-align:center;">{render_chord_diagram_svg(next_ch, 230, 285)}</div>', unsafe_allow_html=True)
 
     with mode_tab2:
@@ -2004,12 +2050,12 @@ elif menu == "④ 코드 연습실":
             st.markdown(
                 f"""
                 <div class="studio-card">
-                    <h3 style="color:#FBBF24;">{h_info['full_name']} 집중 공략</h3>
-                    <p><b>구성음:</b> {' - '.join(h_info['notes'])}</p>
-                    <p><b>대체 가능한 쉬운 코드:</b> {', '.join(h_info['alternatives'])}</p>
+                    <h3>{h_info['full_name']} 집중 공략</h3>
+                    <p><b>구성음:</b> <span style="color:#34D399; font-weight:800;">{' - '.join(h_info['notes'])}</span></p>
+                    <p><b>대체 가능한 쉬운 코드:</b> <span style="color:#FCD34D; font-weight:800;">{', '.join(h_info['alternatives'])}</span></p>
                     <p><b>교정 포인트:</b> {h_info['tips']}</p>
-                    <hr style="border-color:#4A3222;">
-                    <p style="font-size:0.9rem; color:#34D399;">✔️ <b>3단계 연습법:</b> ① 6번줄부터 1번줄까지 한 줄씩 뜯어 버징(찌직거리는 소리) 확인 → ② 손을 뗐다가 3초 내로 다시 잡기 10회 반복 → ③ 개방 코드(C 또는 G)와 번갈아 연결하기</p>
+                    <hr style="border-color:#6B472E;">
+                    <p style="font-size:0.95rem; color:#6EE7B7; font-weight:800;">✔️ 3단계 연습법: ① 6번줄부터 1번줄까지 한 줄씩 뜯어 버징(찌직거리는 소리) 확인 → ② 손을 뗐다가 3초 내로 다시 잡기 10회 반복 → ③ 개방 코드(C 또는 G)와 번갈아 연결하기</p>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -2019,9 +2065,6 @@ elif menu == "④ 코드 연습실":
                 log_practice(5, sel_hard, "약점 코드 집중 훈련", diff_felt)
                 st.success(f"'{sel_hard}' 연습 내역(체감 난이도: {diff_felt})이 저장되었습니다.")
 
-# ------------------------------------------------------------------------------
-# ⑤ 타브 악보
-# ------------------------------------------------------------------------------
 elif menu == "⑤ 타브 악보":
     st.markdown("## 🎼 AI 타브 악보 (TAB) 생성기 & 에디터")
     st.caption("영상 분석에서 추출된 코드 진행 또는 사용자가 직접 지정한 코드로 6줄 기타 타브 악보를 생성하고 수정·저장합니다.")
@@ -2065,7 +2108,6 @@ elif menu == "⑤ 타브 악보":
             use_container_width=True,
         )
     with dl_c2:
-        # 인쇄용 HTML/악보 시트 다운로드
         printable_html = f"""<!DOCTYPE html><html><head><meta charset='utf-8'><title>GUITAR LAB TAB</title></head>
         <body style='font-family:monospace; padding:30px;'><h2>GUITAR LAB - 타브 악보 시트</h2><p>코드 진행: {' - '.join(parsed_chords)}</p>
         <pre style='background:#f4f4f4; padding:20px; border-radius:8px; font-size:15px;'>{edited_tab_text}</pre></body></html>"""
@@ -2077,9 +2119,6 @@ elif menu == "⑤ 타브 악보":
             use_container_width=True,
         )
 
-# ------------------------------------------------------------------------------
-# ⑥ 나만의 노래 연습
-# ------------------------------------------------------------------------------
 elif menu == "⑥ 나만의 노래 연습":
     st.markdown("## 🎵 나만의 노래 연습실")
 
@@ -2115,16 +2154,15 @@ elif menu == "⑥ 나만의 노래 연습":
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
                     <div>
                         <span class="studio-badge">{song_row['difficulty']} | {song_row['bpm']} BPM</span>
-                        <h3 style="color:#FBBF24; margin:4px 0;">{song_row['title']} <span style="font-size:1rem; color:#CBBBA6;">- {song_row['artist']}</span></h3>
+                        <h3 style="margin:4px 0;">{song_row['title']} <span style="font-size:1rem; color:#EFE3D2; font-weight:800;">- {song_row['artist']}</span></h3>
                     </div>
-                    <div>상태: <b>{'🎉 연습 완료' if song_row['completed'] else '🔥 연습 진행 중'}</b></div>
+                    <div style="font-size:1rem; font-weight:800; color:#FCD34D;">상태: <b>{'🎉 연습 완료' if song_row['completed'] else '🔥 연습 진행 중'}</b></div>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        # 노래 코드 진행 인터랙티브 버튼
         song_chords = [c.strip() for c in re.split(r"[,→\-]+", str(song_row["progression"])) if c.strip()]
         if "song_active_chord_idx" not in st.session_state:
             st.session_state["song_active_chord_idx"] = 0
@@ -2146,8 +2184,8 @@ elif menu == "⑥ 나만의 노래 연습":
             st.markdown(
                 f"""
                 <div class="studio-card">
-                    <h4 style="color:#FBBF24;">선택된 마디 코드: {c_info.get('full_name', focused_ch)}</h4>
-                    <p><b>구성음:</b> {' - '.join(c_info.get('notes', ['-']))}</p>
+                    <h4>선택된 마디 코드: {c_info.get('full_name', focused_ch)}</h4>
+                    <p><b>구성음:</b> <span style="color:#34D399; font-weight:800;">{' - '.join(c_info.get('notes', ['-']))}</span></p>
                     <p><b>연주 팁:</b> {c_info.get('tips', '')}</p>
                 </div>
                 """,
@@ -2167,16 +2205,12 @@ elif menu == "⑥ 나만의 노래 연습":
                     delete_user_song(int(song_row["id"]))
                     st.rerun()
 
-# ------------------------------------------------------------------------------
-# ⑦ 학습 기록 및 통계
-# ------------------------------------------------------------------------------
 elif menu == "⑦ 학습 기록 및 통계":
     st.markdown("## 📊 나의 기타 학습 기록 및 성장 통계")
 
     df_logs = fetch_practice_df()
     songs_df = fetch_songs_df()
 
-    # 수동 연습 기록 추가 폼
     with st.expander("➕ 오늘의 오프라인 기타 연습 시간 직접 기록하기"):
         with st.form("manual_log_form"):
             lc1, lc2, lc3, lc4 = st.columns(4)
@@ -2238,17 +2272,14 @@ elif menu == "⑦ 학습 기록 및 통계":
             hide_index=True,
         )
 
-# ------------------------------------------------------------------------------
-# ⑧ 설정
-# ------------------------------------------------------------------------------
 elif menu == "⑧ 설정":
     st.markdown("## ⚙️ 스튜디오 환경 설정 및 시스템 진단")
 
     st.markdown(
         """
         <div class="studio-card">
-            <h4 style="color:#FBBF24;">🔑 외부 AI API 키 선택 설정 (미입력 시에도 모든 기본 기능 정상 작동)</h4>
-            <p style="font-size:0.9rem; color:#CBBBA6;">
+            <h4>🔑 외부 AI API 키 선택 설정 (미입력 시에도 모든 기본 기능 정상 작동)</h4>
+            <p style="font-size:0.95rem; font-weight:700;">
                 GUITAR LAB은 내장된 Librosa 오디오 주파수 엔진과 OpenCV 프레임 분석기를 통해 <b>API 키 없이도</b> 영상 분석, 코드 사전, 타브 악보 생성이 모두 작동합니다.
                 추후 고도화된 LLM 코칭 연동을 원할 경우 아래에 키를 임시 세션에 저장할 수 있습니다.
             </p>
