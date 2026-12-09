@@ -1,2306 +1,1783 @@
-import os
-import re
-import json
+import streamlit as st
 import sqlite3
-import tempfile
-import urllib.request
+import pandas as pd
+import numpy as np
+import io
+import wave
+import struct
+import base64
+import random
+import time
 from datetime import datetime, timedelta
 
-import cv2
-import numpy as np
-import pandas as pd
-import streamlit as st
-import streamlit.components.v1 as components
-
-try:
-    import librosa
-    LIBROSA_AVAILABLE = True
-except Exception:
-    LIBROSA_AVAILABLE = False
-
-try:
-    from youtube_transcript_api import YouTubeTranscriptApi
-    YT_TRANSCRIPT_AVAILABLE = True
-except Exception:
-    YT_TRANSCRIPT_AVAILABLE = False
-
 # ==============================================================================
-# 1. 페이지 설정 및 고대비 프리미엄 음악 스튜디오 CSS
+# 1. 페이지 설정 및 빈티지 매거진 테마 CSS
 # ==============================================================================
 st.set_page_config(
-    page_title="GUITAR LAB | AI 기타 학습 스튜디오",
+    page_title="GUITAR LAB | 기타 코드 도감 & 학습 플랫폼",
     page_icon="🎸",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="expanded"
 )
 
-STUDIO_CSS = """
+VINTAGE_CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&family=Playfair+Display:ital,wght@0,600;0,800;1,600&display=swap');
 
 :root {
-    --bg-dark: #0E0B09;
-    --bg-card: #1D1510;
-    --wood-deep: #3D2516;
-    --wood-warm: #633E24;
-    --text-primary: #FFFDF9;
-    --text-secondary: #EFE3D2;
-    --text-muted: #D8C5AE;
-    --amber-glow: #F59E0B;
-    --amber-bright: #FCD34D;
-    --emerald-ok: #34D399;
-    --border-wood: #6B472E;
+    --bg-ivory: #FAF6F0;
+    --bg-beige: #F1E8DC;
+    --card-bg: #FFFDF9;
+    --text-brown: #2C1E16;
+    --text-muted: #6E5849;
+    --accent-orange: #D96B27;
+    --accent-mustard: #E09F3E;
+    --border-tan: #DFD3C3;
 }
 
-html, body, [class*="css"], .stApp, p, span, div, label, li, td, th {
-    font-family: 'Noto Sans KR', sans-serif !important;
-    color: var(--text-primary);
-}
-
+/* 전체 배경 및 기본 타이포그래피 */
 .stApp {
-    background: radial-gradient(circle at top right, #2A1B12 0%, #110D0A 55%, #0B0806 100%);
+    background-color: var(--bg-ivory);
+    color: var(--text-brown);
+    font-family: 'Noto Sans KR', sans-serif;
 }
 
-/* 캡션 및 보조 설명 글씨 진하게 */
-[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {
-    color: #E6D5BE !important;
-    font-weight: 600 !important;
-    font-size: 0.92rem !important;
+h1, h2, h3, .magazine-title {
+    font-family: 'Playfair Display', 'Noto Sans KR', serif !important;
+    color: var(--text-brown) !important;
+    font-weight: 800 !important;
 }
 
 /* 사이드바 스타일 */
 section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #1C130E 0%, #110C09 100%);
-    border-right: 1.5px solid var(--border-wood);
+    background-color: var(--bg-beige);
+    border-right: 1px solid var(--border-tan);
 }
 
-section[data-testid="stSidebar"] * {
-    color: var(--text-primary) !important;
-}
-
-section[data-testid="stSidebar"] div[role="radiogroup"] label {
-    background-color: #261912 !important;
-    border: 1.5px solid #5C3D28 !important;
-    border-radius: 10px !important;
-    padding: 11px 14px !important;
-    margin-bottom: 7px !important;
-    font-weight: 800 !important;
-    font-size: 0.98rem !important;
-    transition: all 0.2s ease;
-}
-
-section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
-    background-color: #3A2518 !important;
-    border-color: var(--amber-bright) !important;
-    transform: translateX(3px);
-}
-
-section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] {
-    background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%) !important;
-    border-color: #FFFBEB !important;
-}
-
-section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] * {
-    color: #120D09 !important;
-    font-weight: 900 !important;
-}
-
-/* 입력창, 셀렉트박스, 텍스트에어리어 가독성 */
-input, textarea, select {
-    color: #FFFDF9 !important;
-    background-color: #16100C !important;
-    font-weight: 700 !important;
-}
-
-[data-baseweb="select"] > div {
-    background-color: #1A130E !important;
-    border: 1.5px solid #6B472E !important;
-    color: #FFFDF9 !important;
-    font-weight: 700 !important;
-}
-
-[data-baseweb="select"] span {
-    color: #FFFDF9 !important;
-    font-weight: 700 !important;
-}
-
-ul[role="listbox"] {
-    background-color: #1E1510 !important;
-    border: 1.5px solid #8A5B3B !important;
-}
-
-ul[role="listbox"] li {
-    color: #FFFDF9 !important;
-    font-weight: 700 !important;
-}
-
-/* 파일 업로더 */
-[data-testid="stFileUploaderDropzone"] {
-    background-color: #1B130E !important;
-    border: 2px dashed #8A5B3B !important;
-}
-
-[data-testid="stFileUploaderDropzone"] * {
-    color: #FFFDF9 !important;
-    font-weight: 700 !important;
-}
-
-/* 탭 헤더 */
-button[data-baseweb="tab"] {
-    font-weight: 800 !important;
-    font-size: 0.96rem !important;
-    color: #E5D3BC !important;
-}
-
-button[data-baseweb="tab"][aria-selected="true"] {
-    color: #FCD34D !important;
-    font-weight: 900 !important;
-}
-
-/* 카드 컨테이너 */
-.studio-card {
-    background: linear-gradient(145deg, #221812 0%, #17100C 100%);
-    border: 1.5px solid #6B472E;
-    border-radius: 14px;
-    padding: 20px 22px;
-    margin-bottom: 16px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-}
-
-.studio-card h2, .studio-card h3, .studio-card h4 {
-    color: #FCD34D !important;
-    font-weight: 900 !important;
-}
-
-.studio-card p, .studio-card li, .studio-card div {
-    color: #FFFDF9;
-    font-weight: 600;
-}
-
-.studio-hero {
-    background: linear-gradient(125deg, #3F2617 0%, #24160E 55%, #150E0A 100%);
-    border: 1.5px solid #8A5B3B;
+/* 매거진 헤더 배너 */
+.hero-banner {
+    background: linear-gradient(135deg, #F5ECE0 0%, #EFE2D0 100%);
+    border: 1.5px solid var(--border-tan);
     border-radius: 16px;
-    padding: 26px 30px;
-    margin-bottom: 22px;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
-}
-
-.studio-hero h1 {
-    color: #FFFDF9 !important;
-    font-weight: 900 !important;
-}
-
-.studio-hero p {
-    color: #F5EAD9 !important;
-    font-weight: 600 !important;
-}
-
-.studio-badge {
-    display: inline-block;
-    background: #F59E0B;
-    color: #120D09 !important;
-    border: 1px solid #FDE68A;
-    border-radius: 20px;
-    padding: 4px 12px;
-    font-size: 0.82rem;
-    font-weight: 900 !important;
-    margin-bottom: 8px;
-}
-
-/* 활성 코드 타임라인 칩 */
-.chord-pill {
-    display: inline-flex;
-    flex-direction: column;
+    padding: 28px 32px;
+    margin-bottom: 24px;
+    display: flex;
     align-items: center;
-    justify-content: center;
-    background: #241913;
-    border: 1.5px solid #6B472E;
-    border-radius: 12px;
-    padding: 10px 16px;
-    margin: 4px;
-    min-width: 82px;
-    color: #FFFDF9 !important;
+    justify-content: space-between;
+    box-shadow: 0 6px 20px rgba(44, 30, 22, 0.05);
 }
 
-.chord-pill.active {
-    background: linear-gradient(135deg, #FBBF24 0%, #D97706 100%);
-    color: #120D09 !important;
-    border-color: #FFFFFF;
-    transform: scale(1.06);
-    box-shadow: 0 0 18px rgba(251, 191, 36, 0.55);
+.hero-subtitle {
+    color: var(--accent-orange);
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    font-size: 0.85rem;
+    margin-bottom: 6px;
 }
 
-.chord-pill.active * {
-    color: #120D09 !important;
+.hero-main-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 2.8rem;
+    font-weight: 800;
+    color: var(--text-brown);
+    line-height: 1.1;
+    margin: 0;
 }
 
-.chord-pill .time-tag {
-    font-family: 'JetBrains Mono', monospace !important;
+.hero-tagline {
+    font-size: 1.1rem;
+    color: var(--text-muted);
+    margin-top: 8px;
+    font-style: italic;
+}
+
+/* 카드 UI */
+.vintage-card {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-tan);
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: 0 4px 12px rgba(44, 30, 22, 0.04);
+    transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.vintage-card:hover {
+    border-color: var(--accent-orange);
+}
+
+/* 배지 스타일 */
+.badge-orange {
+    background-color: #FCECE2;
+    color: var(--accent-orange);
+    padding: 4px 10px;
+    border-radius: 20px;
     font-size: 0.8rem;
     font-weight: 700;
+    border: 1px solid #F4CBB2;
+    display: inline-block;
 }
 
-.chord-pill .chord-name {
-    font-size: 1.3rem;
-    font-weight: 900;
-}
-
-/* 버튼 강조 */
-.stButton > button, .stDownloadButton > button, button[kind="formSubmit"] {
-    background: linear-gradient(135deg, #6E4528 0%, #432816 100%) !important;
-    color: #FFFDF9 !important;
-    border: 1.5px solid #A3704B !important;
-    border-radius: 10px !important;
-    font-weight: 800 !important;
-    font-size: 0.95rem !important;
-    padding: 0.55rem 1.1rem !important;
-    transition: all 0.2s ease;
-}
-
-.stButton > button:hover, .stDownloadButton > button:hover, button[kind="formSubmit"]:hover {
-    background: linear-gradient(135deg, #FBBF24 0%, #D97706 100%) !important;
-    color: #120D09 !important;
-    border-color: #FFFFFF !important;
-}
-
-.stButton > button *, .stDownloadButton > button *, button[kind="formSubmit"] * {
-    color: inherit !important;
-    font-weight: 800 !important;
-}
-
-/* 타브 악보 박스 */
-.tab-viewer {
-    font-family: 'JetBrains Mono', monospace !important;
-    background: #120D0A;
-    color: #FEF08A !important;
-    border: 1.5px solid #7C5133;
-    border-radius: 12px;
-    padding: 18px;
-    overflow-x: auto;
-    line-height: 1.65;
-    font-size: 0.98rem;
+.badge-mustard {
+    background-color: #FDF3DF;
+    color: #A86E14;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.8rem;
     font-weight: 700;
-    white-space: pre;
+    border: 1px solid #F2D69B;
+    display: inline-block;
 }
 
-/* 메트릭 카드 */
+.badge-brown {
+    background-color: #EDE4D8;
+    color: var(--text-brown);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    display: inline-block;
+}
+
+/* 버튼 커스텀 */
+div.stButton > button {
+    background-color: var(--card-bg);
+    color: var(--text-brown);
+    border: 1.5px solid var(--border-tan);
+    border-radius: 10px;
+    font-weight: 600;
+    transition: all 0.2s;
+}
+
+div.stButton > button:hover {
+    border-color: var(--accent-orange);
+    color: var(--accent-orange);
+    background-color: #FFF8F2;
+}
+
+div.stButton > button[kind="primary"] {
+    background-color: var(--accent-orange);
+    color: white;
+    border: none;
+}
+
+div.stButton > button[kind="primary"]:hover {
+    background-color: #BF5819;
+    color: white;
+}
+
+/* 메트릭 박스 */
 div[data-testid="stMetric"] {
-    background: #1E1510;
-    border: 1.5px solid #6B472E;
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-tan);
+    padding: 16px;
     border-radius: 12px;
-    padding: 14px 16px;
-}
-
-div[data-testid="stMetricLabel"] * {
-    color: #E8D7C0 !important;
-    font-weight: 800 !important;
-}
-
-div[data-testid="stMetricValue"] * {
-    color: #FCD34D !important;
-    font-weight: 900 !important;
-}
-
-div[data-testid="stMetricDelta"] * {
-    color: #6EE7B7 !important;
-    font-weight: 700 !important;
-}
-
-/* 데이터프레임 & 테이블 */
-[data-testid="stDataFrame"], [data-testid="stTable"] {
-    background-color: #19120D !important;
-    border: 1.5px solid #6B472E !important;
-    border-radius: 10px !important;
-}
-
-[data-testid="stDataFrame"] *, [data-testid="stTable"] * {
-    color: #FFFDF9 !important;
-    font-weight: 700 !important;
 }
 </style>
 """
-st.markdown(STUDIO_CSS, unsafe_allow_html=True)
+st.markdown(VINTAGE_CSS, unsafe_allow_html=True)
 
 # ==============================================================================
-# 2. 데이터베이스 (SQLite 영구 저장소) 초기화 및 헬퍼
+# 2. 커스텀 SVG 일러스트레이션 모음
+# ==============================================================================
+SVG_ACOUSTIC_GUITAR = """
+<svg width="160" height="140" viewBox="0 0 200 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <ellipse cx="95" cy="115" rx="48" ry="42" fill="#D96B27" stroke="#2C1E16" stroke-width="3"/>
+  <ellipse cx="95" cy="65" rx="34" ry="30" fill="#E09F3E" stroke="#2C1E16" stroke-width="3"/>
+  <circle cx="95" cy="92" r="16" fill="#2C1E16" stroke="#FAF6F0" stroke-width="3"/>
+  <rect x="88" y="10" width="14" height="72" rx="2" fill="#4A3222" stroke="#2C1E16" stroke-width="2.5"/>
+  <rect x="85" y="2" width="20" height="16" rx="3" fill="#2C1E16"/>
+  <rect x="78" y="132" width="34" height="8" rx="2" fill="#2C1E16"/>
+  <line x1="91" y1="10" x2="91" y2="132" stroke="#FAF6F0" stroke-width="1"/>
+  <line x1="95" y1="10" x2="95" y2="132" stroke="#FAF6F0" stroke-width="1"/>
+  <line x1="99" y1="10" x2="99" y2="132" stroke="#FAF6F0" stroke-width="1"/>
+  <path d="M155 45 C165 35, 175 45, 165 55" stroke="#D96B27" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="152" cy="58" r="4" fill="#D96B27"/>
+</svg>
+"""
+
+SVG_HEADSTOCK_DECO = """
+<svg width="64" height="64" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="26" y="12" width="28" height="44" rx="6" fill="#4A3222" stroke="#2C1E16" stroke-width="2.5"/>
+  <rect x="30" y="56" width="20" height="20" fill="#D96B27" stroke="#2C1E16" stroke-width="2.5"/>
+  <circle cx="19" cy="22" r="4" fill="#E09F3E" stroke="#2C1E16" stroke-width="2"/>
+  <circle cx="19" cy="34" r="4" fill="#E09F3E" stroke="#2C1E16" stroke-width="2"/>
+  <circle cx="19" cy="46" r="4" fill="#E09F3E" stroke="#2C1E16" stroke-width="2"/>
+  <circle cx="61" cy="22" r="4" fill="#E09F3E" stroke="#2C1E16" stroke-width="2"/>
+  <circle cx="61" cy="34" r="4" fill="#E09F3E" stroke="#2C1E16" stroke-width="2"/>
+  <circle cx="61" cy="46" r="4" fill="#E09F3E" stroke="#2C1E16" stroke-width="2"/>
+  <line x1="34" y1="22" x2="34" y2="76" stroke="#FAF6F0" stroke-width="1.2"/>
+  <line x1="40" y1="22" x2="40" y2="76" stroke="#FAF6F0" stroke-width="1.2"/>
+  <line x1="46" y1="22" x2="46" y2="76" stroke="#FAF6F0" stroke-width="1.2"/>
+</svg>
+"""
+
+SVG_SHEET_MUSIC = """
+<svg width="70" height="60" viewBox="0 0 80 70" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <line x1="8" y1="18" x2="72" y2="18" stroke="#C5B49E" stroke-width="1.5"/>
+  <line x1="8" y1="28" x2="72" y2="28" stroke="#C5B49E" stroke-width="1.5"/>
+  <line x1="8" y1="38" x2="72" y2="38" stroke="#C5B49E" stroke-width="1.5"/>
+  <line x1="8" y1="48" x2="72" y2="48" stroke="#C5B49E" stroke-width="1.5"/>
+  <ellipse cx="26" cy="43" rx="6" ry="4.5" transform="rotate(-15 26 43)" fill="#D96B27"/>
+  <line x1="31" y1="42" x2="31" y2="16" stroke="#2C1E16" stroke-width="2.5"/>
+  <ellipse cx="52" cy="33" rx="6" ry="4.5" transform="rotate(-15 52 33)" fill="#E09F3E"/>
+  <line x1="57" y1="32" x2="57" y2="10" stroke="#2C1E16" stroke-width="2.5"/>
+  <path d="M31 16 L57 10 L57 16 L31 22 Z" fill="#2C1E16"/>
+</svg>
+"""
+
+SVG_EMPTY_PICK = """
+<svg width="110" height="110" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M60 18 C88 18, 102 42, 92 68 C82 92, 68 104, 60 104 C52 104, 38 92, 28 68 C18 42, 32 18, 60 18 Z" fill="#F1E8DC" stroke="#2C1E16" stroke-width="3"/>
+  <path d="M44 52 Q60 66 76 52" stroke="#D96B27" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <circle cx="48" cy="40" r="3" fill="#2C1E16"/>
+  <circle cx="72" cy="40" r="3" fill="#2C1E16"/>
+</svg>
+"""
+
+# ==============================================================================
+# 3. 포괄적 기타 코드 데이터베이스 (CHORD_DB)
+# ==============================================================================
+# frets: [6번줄(E), 5번줄(A), 4번줄(D), 3번줄(G), 2번줄(B), 1번줄(e)] (-1: 뮤트 X, 0: 개방현 O, 1~12: 프렛)
+# fingers: [6번줄 ~ 1번줄 손가락 번호] (0: 안 누름, 1: 검지, 2: 중지, 3: 약지, 4: 새끼)
+CHORD_DB = {
+    # --- 기본 메이저 코드 (Major) ---
+    "C": {
+        "name": "C", "full_name": "C Major", "category": "메이저 (Major)", "difficulty": "초급",
+        "frets": [-1, 3, 2, 0, 1, 0], "fingers": [0, 3, 2, 0, 1, 0], "base_fret": 1,
+        "notes": ["C (도)", "E (미)", "G (솔)"],
+        "description": "가장 기본이 되는 밝고 안정적인 메이저 코드입니다. 거의 모든 대중음악의 기초가 됩니다.",
+        "alternatives": ["Cmaj7", "Cadd9", "C/G"],
+        "tip": "손가락 끝을 세워 1번줄(개방현)과 3번줄(개방현)이 손가락 살에 닿아 뮤트되지 않도록 주의하세요."
+    },
+    "D": {
+        "name": "D", "full_name": "D Major", "category": "메이저 (Major)", "difficulty": "초급",
+        "frets": [-1, -1, 0, 2, 3, 2], "fingers": [0, 0, 0, 1, 3, 2], "base_fret": 1,
+        "notes": ["D (레)", "F# (파#)", "A (라)"],
+        "description": "경쾌하고 맑은 울림을 가진 하이톤 계열의 오픈 메이저 코드입니다.",
+        "alternatives": ["Dsus2", "Dsus4", "Dmaj7"],
+        "tip": "6번줄과 5번줄은 치지 않고 4번줄부터 아래로 스트로크해야 깔끔한 D 코드 소리가 납니다."
+    },
+    "E": {
+        "name": "E", "full_name": "E Major", "category": "메이저 (Major)", "difficulty": "초급",
+        "frets": [0, 2, 2, 1, 0, 0], "fingers": [0, 2, 3, 1, 0, 0], "base_fret": 1,
+        "notes": ["E (미)", "G# (솔#)", "B (시)"],
+        "description": "6개 줄을 모두 울릴 수 있어 기타 특유의 웅장하고 풍성한 저음을 느낄 수 있는 코드입니다.",
+        "alternatives": ["E7", "Emaj7", "Esus4"],
+        "tip": "검지로 3번줄 1프렛을 누를 때 2번줄 개방현을 건드리지 않도록 손목을 살짝 앞으로 빼주세요."
+    },
+    "F": {
+        "name": "F", "full_name": "F Major (바레)", "category": "메이저 (Major)", "difficulty": "중급",
+        "frets": [1, 3, 3, 2, 1, 1], "fingers": [1, 3, 4, 2, 1, 1], "base_fret": 1,
+        "notes": ["F (파)", "A (라)", "C (도)"],
+        "description": "초보자의 첫 번째 관문으로 불리는 1프렛 바레(Barre) 코드입니다. 이 코드를 익히면 모든 하이코드로 확장할 수 있습니다.",
+        "alternatives": ["Fmaj7", "F (약식: xx3211)"],
+        "tip": "검지 전체에 힘을 주기보다, 검지 측면의 단단한 부분을 프렛 쇠막대 바로 옆에 밀착시키세요."
+    },
+    "G": {
+        "name": "G", "full_name": "G Major", "category": "메이저 (Major)", "difficulty": "초급",
+        "frets": [3, 2, 0, 0, 0, 3], "fingers": [2, 1, 0, 0, 0, 3], "base_fret": 1,
+        "notes": ["G (솔)", "B (시)", "D (레)"],
+        "description": "포크와 팝에서 C 코드와 함께 가장 많이 쓰이는 개방적이고 시원한 울림의 코드입니다.",
+        "alternatives": ["G (320033)", "G6", "Gmaj7"],
+        "tip": "C 코드나 D 코드로 빠르게 전환하려면 중지(6번줄), 약지(5번줄), 새끼(1번줄) 운지법도 함께 연습해 보세요."
+    },
+    "A": {
+        "name": "A", "full_name": "A Major", "category": "메이저 (Major)", "difficulty": "초급",
+        "frets": [-1, 0, 2, 2, 2, 0], "fingers": [0, 0, 1, 2, 3, 0], "base_fret": 1,
+        "notes": ["A (라)", "C# (도#)", "E (미)"],
+        "description": "2프렛에 세 손가락이 나란히 모이는 밝고 힘 있는 메이저 코드입니다.",
+        "alternatives": ["Asus2", "Asus4", "A7"],
+        "tip": "손가락이 굵다면 중지-약지-새끼 조합(0,0,2,3,4,0)으로 잡으면 2프렛 공간 확보가 훨씬 수월합니다."
+    },
+    "B": {
+        "name": "B", "full_name": "B Major (바레)", "category": "메이저 (Major)", "difficulty": "중급",
+        "frets": [-1, 2, 4, 4, 4, 2], "fingers": [0, 1, 2, 3, 4, 1], "base_fret": 1,
+        "notes": ["B (시)", "D# (레#)", "F# (파#)"],
+        "description": "A 코드 폼을 2프렛 위로 옮겨 검지로 바레를 잡는 하이코드입니다.",
+        "alternatives": ["B7", "Bsus4"],
+        "tip": "검지 끝부분으로 6번줄을 살짝 건드려 뮤트하고, 약지로 4·3·2번줄을 한 번에 누르는 연습도 유용합니다."
+    },
+
+    # --- 마이너 코드 (Minor) ---
+    "Am": {
+        "name": "Am", "full_name": "A Minor", "category": "마이너 (Minor)", "difficulty": "초급",
+        "frets": [-1, 0, 2, 2, 1, 0], "fingers": [0, 0, 2, 3, 1, 0], "base_fret": 1,
+        "notes": ["A (라)", "C (도)", "E (미)"],
+        "description": "서정적이고 차분한 감성을 담은 대표적인 마이너 코드로, E 메이저 코드와 손 모양이 똑같습니다.",
+        "alternatives": ["Am7", "Asus2"],
+        "tip": "E 코드에서 모든 손가락을 한 줄씩 아래로 내리면 그대로 Am 코드가 됩니다."
+    },
+    "Dm": {
+        "name": "Dm", "full_name": "D Minor", "category": "마이너 (Minor)", "difficulty": "초급",
+        "frets": [-1, -1, 0, 2, 3, 1], "fingers": [0, 0, 0, 2, 3, 1], "base_fret": 1,
+        "notes": ["D (레)", "F (파)", "A (라)"],
+        "description": "애절하고 깊은 여운을 남기는 마이너 코드입니다. C 키의 발라드 곡에서 자주 등장합니다.",
+        "alternatives": ["Dm7", "Dsus2"],
+        "tip": "1번줄 1프렛을 누르는 검지가 당겨지면서 2번줄 3프렛 약지가 풀리지 않도록 손목을 둥글게 유지하세요."
+    },
+    "Em": {
+        "name": "Em", "full_name": "E Minor", "category": "마이너 (Minor)", "difficulty": "초급",
+        "frets": [0, 2, 2, 0, 0, 0], "fingers": [0, 2, 3, 0, 0, 0], "base_fret": 1,
+        "notes": ["E (미)", "G (솔)", "B (시)"],
+        "description": "단 두 손가락만으로 연주할 수 있는 가장 쉽고 웅장한 마이너 코드입니다.",
+        "alternatives": ["Em7", "Em9"],
+        "tip": "다음 코드가 E나 Am이라면 중지와 약지(2, 3번 손가락)로 잡아야 검지가 자유로워 전환이 빠릅니다."
+    },
+    "Bm": {
+        "name": "Bm", "full_name": "B Minor (바레)", "category": "마이너 (Minor)", "difficulty": "중급",
+        "frets": [-1, 2, 4, 4, 3, 2], "fingers": [0, 1, 3, 4, 2, 1], "base_fret": 1,
+        "notes": ["B (시)", "D (레)", "F# (파#)"],
+        "description": "G 키와 D 키 곡에서 필수적으로 등장하는 바레 마이너 코드입니다.",
+        "alternatives": ["Bm7", "Bm11 (x20230)"],
+        "tip": "Am 폼을 2프렛 이동한 형태입니다. 1번줄 2프렛 소리가 나지 않으면 검지 관절 위치를 조금씩 옮겨보세요."
+    },
+    "F#m": {
+        "name": "F#m", "full_name": "F Sharp Minor", "category": "마이너 (Minor)", "difficulty": "중급",
+        "frets": [2, 4, 4, 2, 2, 2], "fingers": [1, 3, 4, 1, 1, 1], "base_fret": 1,
+        "notes": ["F# (파#)", "A (라)", "C# (도#)"],
+        "description": "A 메이저 키와 D 메이저 키에서 세련된 감성을 더해주는 바레 마이너 코드입니다.",
+        "alternatives": ["F#m7", "F#m11 (2x2200)"],
+        "tip": "중지를 검지 위에 살짝 겹쳐 눌러주면 2프렛 6줄 전체 바레의 압력을 쉽게 높일 수 있습니다."
+    },
+    "Cm": {
+        "name": "Cm", "full_name": "C Minor", "category": "마이너 (Minor)", "difficulty": "중급",
+        "frets": [-1, 3, 5, 5, 4, 3], "fingers": [0, 1, 3, 4, 2, 1], "base_fret": 3,
+        "notes": ["C (도)", "Eb (미b)", "G (솔)"],
+        "description": "3프렛 기준의 바레 마이너 코드로, 드라마틱하고 짙은 감정을 표현할 때 쓰입니다.",
+        "alternatives": ["Cm7"],
+        "tip": "3프렛에서 시작하므로 1프렛 바레(F)보다 줄의 장력이 부드러워 잡기 수월합니다."
+    },
+    "Gm": {
+        "name": "Gm", "full_name": "G Minor", "category": "마이너 (Minor)", "difficulty": "중급",
+        "frets": [3, 5, 5, 3, 3, 3], "fingers": [1, 3, 4, 1, 1, 1], "base_fret": 3,
+        "notes": ["G (솔)", "Bb (시b)", "D (레)"],
+        "description": "Em 폼을 3프렛으로 이동시킨 묵직한 사운드의 바레 마이너 코드입니다.",
+        "alternatives": ["Gm7"],
+        "tip": "3번줄 3프렛 소리가 뭉개지기 쉬우므로 검지의 두 번째 마디가 3번줄을 정확히 누르도록 위치시키세요."
+    },
+
+    # --- 세븐스 코드 (7th) ---
+    "G7": {
+        "name": "G7", "full_name": "G Dominant 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [3, 2, 0, 0, 0, 1], "fingers": [3, 2, 0, 0, 0, 1], "base_fret": 1,
+        "notes": ["G (솔)", "B (시)", "D (레)", "F (파)"],
+        "description": "C 코드로 돌아가고자 하는 강한 긴장감을 만들어주는 도미넌트 세븐스 코드입니다.",
+        "alternatives": ["G", "G9"],
+        "tip": "C 코드에서 약지와 중지를 한 줄씩 위로 올리고 검지를 1번줄 1프렛으로 내리면 바로 G7이 됩니다."
+    },
+    "C7": {
+        "name": "C7", "full_name": "C Dominant 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [-1, 3, 2, 3, 1, 0], "fingers": [0, 3, 2, 4, 1, 0], "base_fret": 1,
+        "notes": ["C (도)", "E (미)", "G (솔)", "Bb (시b)"],
+        "description": "기본 C 코드에 새끼손가락 하나만 추가해 블루지하고 경쾌한 느낌을 주는 코드입니다.",
+        "alternatives": ["C", "C9"],
+        "tip": "새끼손가락으로 3번줄 3프렛을 누를 때 2번줄 1프렛을 누른 검지가 눕지 않게 세워주세요."
+    },
+    "D7": {
+        "name": "D7", "full_name": "D Dominant 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [-1, -1, 0, 2, 1, 2], "fingers": [0, 0, 0, 2, 1, 3], "base_fret": 1,
+        "notes": ["D (레)", "F# (파#)", "A (라)", "C (도)"],
+        "description": "G 코드로 자연스럽게 해결되는 느낌을 주며, 삼각형이 뒤집힌 모양의 오픈 코드입니다.",
+        "alternatives": ["D", "D9"],
+        "tip": "4번줄 개방현부터 연주하며, 1·2·3번줄의 세 손가락이 서로 닿지 않게 간격을 유지하세요."
+    },
+    "E7": {
+        "name": "E7", "full_name": "E Dominant 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [0, 2, 0, 1, 0, 0], "fingers": [0, 2, 0, 1, 0, 0], "base_fret": 1,
+        "notes": ["E (미)", "G# (솔#)", "B (시)", "D (레)"],
+        "description": "E 메이저 코드에서 약지만 떼면 완성되는 블루스 및 록의 핵심 코드입니다.",
+        "alternatives": ["E", "E7 (022130)"],
+        "tip": "두 손가락만 쓰기 때문에 매우 쉽지만, 4번줄 개방현(D음)이 깨끗하게 울리도록 중지를 세워주세요."
+    },
+    "A7": {
+        "name": "A7", "full_name": "A Dominant 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [-1, 0, 2, 0, 2, 0], "fingers": [0, 0, 2, 0, 3, 0], "base_fret": 1,
+        "notes": ["A (라)", "C# (도#)", "E (미)", "G (솔)"],
+        "description": "시원하고 개방적인 사운드를 내며 D 코드로 이어질 때 매끄러운 연결을 만듭니다.",
+        "alternatives": ["A", "A13"],
+        "tip": "3번줄 개방현(G음)이 세븐스 음의 핵심이므로 위아래 손가락에 닿지 않게 주의하세요."
+    },
+    "B7": {
+        "name": "B7", "full_name": "B Dominant 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [-1, 2, 1, 2, 0, 2], "fingers": [0, 2, 1, 3, 0, 4], "base_fret": 1,
+        "notes": ["B (시)", "D# (레#)", "F# (파#)", "A (라)"],
+        "description": "바레 없이 오픈 포지션으로 B 코드를 대체할 수 있는 유용한 세븐스 코드입니다.",
+        "alternatives": ["B", "Bm7"],
+        "tip": "2번줄 개방현(B음)이 막히지 않도록 약지와 새끼손가락의 아치를 높게 만들어 주세요."
+    },
+    "Am7": {
+        "name": "Am7", "full_name": "A Minor 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [-1, 0, 2, 0, 1, 0], "fingers": [0, 0, 2, 0, 1, 0], "base_fret": 1,
+        "notes": ["A (라)", "C (도)", "E (미)", "G (솔)"],
+        "description": "Am에서 약지만 떼어 부드럽고 세련된 재즈·팝 감성을 더한 코드입니다.",
+        "alternatives": ["Am", "Am9"],
+        "tip": "C 코드와 손 모양이 거의 같아 C ↔ Am7 전환 연습에 최적입니다."
+    },
+    "Dm7": {
+        "name": "Dm7", "full_name": "D Minor 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [-1, -1, 0, 2, 1, 1], "fingers": [0, 0, 0, 2, 1, 1], "base_fret": 1,
+        "notes": ["D (레)", "F (파)", "A (라)", "C (도)"],
+        "description": "따뜻하고 포근한 울림의 마이너 세븐스 코드로, G7과 짝을 이루어 자주 사용됩니다.",
+        "alternatives": ["Dm", "Dm9"],
+        "tip": "검지 끝마디 하나로 1번줄과 2번줄의 1프렛을 동시에 눕혀 누르는 미니 바레 연습이 필요합니다."
+    },
+    "Em7": {
+        "name": "Em7", "full_name": "E Minor 7th", "category": "세븐스 (7th)", "difficulty": "초급",
+        "frets": [0, 2, 2, 0, 3, 0], "fingers": [0, 1, 2, 0, 3, 0], "base_fret": 1,
+        "notes": ["E (미)", "G (솔)", "B (시)", "D (레)"],
+        "description": "어쿠스틱 팝에서 가장 사랑받는 풍성하고 모던한 사운드의 마이너 세븐스 코드입니다.",
+        "alternatives": ["Em", "Em7 (020000)"],
+        "tip": "약지를 2번줄 3프렛에 고정해 두면 G, Cadd9, Dsus4 코드로 손가락을 떼지 않고 바로 이동할 수 있습니다."
+    },
+
+    # --- 메이저 7 코드 (Major 7) ---
+    "Cmaj7": {
+        "name": "Cmaj7", "full_name": "C Major 7th", "category": "메이저 7 (Maj7)", "difficulty": "초급",
+        "frets": [-1, 3, 2, 0, 0, 0], "fingers": [0, 3, 2, 0, 0, 0], "base_fret": 1,
+        "notes": ["C (도)", "E (미)", "G (솔)", "B (시)"],
+        "description": "C 코드에서 검지만 떼면 완성되는 몽환적이고 세련된 발라드·보사노바 필수 코드입니다.",
+        "alternatives": ["C", "Cmaj9"],
+        "tip": "두 손가락만 사용하므로 3번, 2번, 1번 개방현이 모두 맑게 울리도록 여유 있게 잡으세요."
+    },
+    "Fmaj7": {
+        "name": "Fmaj7", "full_name": "F Major 7th", "category": "메이저 7 (Maj7)", "difficulty": "초급",
+        "frets": [-1, -1, 3, 2, 1, 0], "fingers": [0, 0, 3, 2, 1, 0], "base_fret": 1,
+        "notes": ["F (파)", "A (라)", "C (도)", "E (미)"],
+        "description": "어려운 바레 F 코드 대신 사용할 수 있으면서도 감성적이고 아름다운 울림을 주는 코드입니다.",
+        "alternatives": ["F", "Fmaj7/C"],
+        "tip": "6번줄과 5번줄이 울리지 않도록 엄지로 6번줄을 살짝 막아주거나 4번줄부터 정확히 피킹하세요."
+    },
+    "Gmaj7": {
+        "name": "Gmaj7", "full_name": "G Major 7th", "category": "메이저 7 (Maj7)", "difficulty": "초급",
+        "frets": [3, 2, 0, 0, 0, 2], "fingers": [3, 2, 0, 0, 0, 1], "base_fret": 1,
+        "notes": ["G (솔)", "B (시)", "D (레)", "F# (파#)"],
+        "description": "G 코드의 1번줄 3프렛을 2프렛으로 반음 내려 산뜻하고 시티팝 같은 분위기를 냅니다.",
+        "alternatives": ["G", "G6"],
+        "tip": "6번줄은 약지, 5번줄은 중지, 1번줄은 검지로 잡으면 손가락 벌림이 한결 편해집니다."
+    },
+    "Dmaj7": {
+        "name": "Dmaj7", "full_name": "D Major 7th", "category": "메이저 7 (Maj7)", "difficulty": "초급",
+        "frets": [-1, -1, 0, 2, 2, 2], "fingers": [0, 0, 0, 1, 1, 1], "base_fret": 1,
+        "notes": ["D (레)", "F# (파#)", "A (라)", "C# (도#)"],
+        "description": "검지 하나로 1·2·3번줄의 2프렛을 동시에 누르는 따뜻하고 감미로운 코드입니다.",
+        "alternatives": ["D", "D6"],
+        "tip": "검지를 2프렛에 평평하게 눕혀 누르되, 4번줄 개방현(D음)은 건드리지 않도록 주의하세요."
+    },
+    "Amaj7": {
+        "name": "Amaj7", "full_name": "A Major 7th", "category": "메이저 7 (Maj7)", "difficulty": "초급",
+        "frets": [-1, 0, 2, 1, 2, 0], "fingers": [0, 0, 2, 1, 3, 0], "base_fret": 1,
+        "notes": ["A (라)", "C# (도#)", "E (미)", "G# (솔#)"],
+        "description": "어쿠스틱 R&B와 인디 팝에서 자주 쓰이는 포근하고 감각적인 오픈 코드입니다.",
+        "alternatives": ["A", "A6"],
+        "tip": "검지가 3번줄 1프렛, 중지와 약지가 각각 4번줄과 2번줄 2프렛을 감싸듯 잡아주세요."
+    },
+
+    # --- 서스펜디드 코드 (sus2 / sus4) ---
+    "Dsus4": {
+        "name": "Dsus4", "full_name": "D Suspended 4th", "category": "서스펜디드 (sus2/sus4)", "difficulty": "초급",
+        "frets": [-1, -1, 0, 2, 3, 3], "fingers": [0, 0, 0, 1, 3, 4], "base_fret": 1,
+        "notes": ["D (레)", "G (솔)", "A (라)"],
+        "description": "D 코드에서 새끼손가락을 1번줄 3프렛에 추가해 맑고 여운 있는 리듬 변화를 줄 때 쓰입니다.",
+        "alternatives": ["D", "Dsus2"],
+        "tip": "D 코드를 잡은 상태에서 중지를 떼지 않고 새끼손가락만 얹었다 떼었다 하며 연주하면 효과적입니다."
+    },
+    "Dsus2": {
+        "name": "Dsus2", "full_name": "D Suspended 2nd", "category": "서스펜디드 (sus2/sus4)", "difficulty": "초급",
+        "frets": [-1, -1, 0, 2, 3, 0], "fingers": [0, 0, 0, 1, 3, 0], "base_fret": 1,
+        "notes": ["D (레)", "E (미)", "A (라)"],
+        "description": "D 코드에서 1번줄 손가락을 떼어 개방현을 울리는 투명하고 여백의 미가 있는 코드입니다.",
+        "alternatives": ["D", "Dsus4"],
+        "tip": "2번줄 3프렛 약지가 1번줄 개방현(E음)을 건드리지 않게 손끝을 수직으로 세우세요."
+    },
+    "Asus4": {
+        "name": "Asus4", "full_name": "A Suspended 4th", "category": "서스펜디드 (sus2/sus4)", "difficulty": "초급",
+        "frets": [-1, 0, 2, 2, 3, 0], "fingers": [0, 0, 1, 2, 4, 0], "base_fret": 1,
+        "notes": ["A (라)", "D (레)", "E (미)"],
+        "description": "A 코드와 번갈아 연주하면 극적인 고조감을 만들어내는 대표적인 서스4 코드입니다.",
+        "alternatives": ["A", "Asus2"],
+        "tip": "A 코드에서 2번줄만 2프렛에서 3프렛으로 이동하면 바로 완성됩니다."
+    },
+    "Asus2": {
+        "name": "Asus2", "full_name": "A Suspended 2nd", "category": "서스펜디드 (sus2/sus4)", "difficulty": "초급",
+        "frets": [-1, 0, 2, 2, 0, 0], "fingers": [0, 0, 1, 2, 0, 0], "base_fret": 1,
+        "notes": ["A (라)", "B (시)", "E (미)"],
+        "description": "두 손가락만으로 깊고 현대적인 어쿠스틱 사운드를 낼 수 있는 만능 코드입니다.",
+        "alternatives": ["A", "Am"],
+        "tip": "메이저와 마이너의 중간 성격을 띠어 어떤 분위기에도 자연스럽게 어울립니다."
+    },
+    "Esus4": {
+        "name": "Esus4", "full_name": "E Suspended 4th", "category": "서스펜디드 (sus2/sus4)", "difficulty": "초급",
+        "frets": [0, 2, 2, 2, 0, 0], "fingers": [0, 2, 3, 4, 0, 0], "base_fret": 1,
+        "notes": ["E (미)", "A (라)", "B (시)"],
+        "description": "E 코드에서 3번줄을 1프렛에서 2프렛으로 올려 긴장감을 주는 코드입니다.",
+        "alternatives": ["E", "E7sus4"],
+        "tip": "Esus4에서 새끼손가락을 떼고 미리 준비한 검지로 1프렛을 누르면 자연스럽게 E 코드로 해결됩니다."
+    },
+    "Csus4": {
+        "name": "Csus4", "full_name": "C Suspended 4th", "category": "서스펜디드 (sus2/sus4)", "difficulty": "초급",
+        "frets": [-1, 3, 3, 0, 1, 1], "fingers": [0, 3, 4, 0, 1, 1], "base_fret": 1,
+        "notes": ["C (도)", "F (파)", "G (솔)"],
+        "description": "C 코드의 3도 음(E)을 4도 음(F)으로 바꾼 코드로, 곡의 클라이맥스 직전에 자주 쓰입니다.",
+        "alternatives": ["C", "Cadd9"],
+        "tip": "약식 형태인 [x33010]으로 잡으면 1번줄 바레 없이 훨씬 쉽게 연주할 수 있습니다."
+    },
+
+    # --- 샵(#) / 플랫(b) 코드 ---
+    "F#": {
+        "name": "F#", "full_name": "F Sharp Major", "category": "샵/플랫 (# / b)", "difficulty": "중급",
+        "frets": [2, 4, 4, 3, 2, 2], "fingers": [1, 3, 4, 2, 1, 1], "base_fret": 1,
+        "notes": ["F# (파#)", "A# (라#)", "C# (도#)"],
+        "description": "F 바레 코드를 2프렛으로 한 칸 올린 메이저 바레 코드입니다.",
+        "alternatives": ["F#7", "F#maj7"],
+        "tip": "2프렛 전체를 검지로 단단히 고정한 뒤 중지, 약지, 새끼를 E 코드 모양으로 배치하세요."
+    },
+    "Bb": {
+        "name": "Bb", "full_name": "B Flat Major", "category": "샵/플랫 (# / b)", "difficulty": "중급",
+        "frets": [-1, 1, 3, 3, 3, 1], "fingers": [0, 1, 2, 3, 4, 1], "base_fret": 1,
+        "notes": ["Bb (시b)", "D (레)", "F (파)"],
+        "description": "F 메이저 키와 Bb 메이저 키 곡에서 반드시 등장하는 1프렛 A폼 바레 코드입니다.",
+        "alternatives": ["Bbmaj7", "Bb6"],
+        "tip": "4·3·2번줄 3프렛을 세 손가락 대신 약지 한 마디로 눕혀 누르면 코드 전환이 훨씬 빨라집니다."
+    },
+    "Eb": {
+        "name": "Eb", "full_name": "E Flat Major", "category": "샵/플랫 (# / b)", "difficulty": "중급",
+        "frets": [-1, 6, 8, 8, 8, 6], "fingers": [0, 1, 2, 3, 4, 1], "base_fret": 6,
+        "notes": ["Eb (미b)", "G (솔)", "Bb (시b)"],
+        "description": "관악기나 피아노 반주가 많은 팝/발라드 곡에서 자주 만나는 플랫 메이저 코드입니다.",
+        "alternatives": ["Ebmaj7", "Eb (xx1343)"],
+        "tip": "프렛 간격이 좁은 6프렛 위치이므로 약지 하나로 8프렛 세 줄을 누르는 연습이 특히 효과적입니다."
+    },
+    "Ab": {
+        "name": "Ab", "full_name": "A Flat Major", "category": "샵/플랫 (# / b)", "difficulty": "중급",
+        "frets": [4, 6, 6, 5, 4, 4], "fingers": [1, 3, 4, 2, 1, 1], "base_fret": 4,
+        "notes": ["Ab (라b)", "C (도)", "Eb (미b)"],
+        "description": "4프렛에서 E폼으로 잡는 풍성한 울림의 플랫 메이저 코드입니다.",
+        "alternatives": ["Abmaj7", "Ab6"],
+        "tip": "4프렛 위치 표시점(인레이)을 기준으로 검지를 빠르게 위치시키는 연습을 해보세요."
+    },
+    "C#m": {
+        "name": "C#m", "full_name": "C Sharp Minor", "category": "샵/플랫 (# / b)", "difficulty": "중급",
+        "frets": [-1, 4, 6, 6, 5, 4], "fingers": [0, 1, 3, 4, 2, 1], "base_fret": 4,
+        "notes": ["C# (도#)", "E (미)", "G# (솔#)"],
+        "description": "E 메이저 키와 A 메이저 키의 감성적인 곡들에서 핵심 역할을 하는 마이너 코드입니다.",
+        "alternatives": ["C#m7 (x46454)", "C#m7 (x42400)"],
+        "tip": "4프렛 기준 Am 폼 바레입니다. 6번줄이 울리지 않도록 검지 끝으로 살짝 뮤트해 주세요."
+    },
+    "Bbm": {
+        "name": "Bbm", "full_name": "B Flat Minor", "category": "샵/플랫 (# / b)", "difficulty": "중급",
+        "frets": [-1, 1, 3, 3, 2, 1], "fingers": [0, 1, 3, 4, 2, 1], "base_fret": 1,
+        "notes": ["Bb (시b)", "Db (레b)", "F (파)"],
+        "description": "깊고 어두운 감성을 표현할 때 사용되는 1프렛 마이너 바레 코드입니다.",
+        "alternatives": ["Bbm7"],
+        "tip": "너트 바로 옆 1프렛이므로 줄의 장력이 강합니다. 엄지손가락을 넥 중앙 뒷면에 단단히 받쳐주세요."
+    }
+}
+
+# ==============================================================================
+# 4. SQLite 데이터베이스 초기화 및 헬퍼 함수 (기존 호환 유지)
 # ==============================================================================
 DB_PATH = "guitar_lab.db"
 
+def get_connection():
+    return sqlite3.connect(DB_PATH, check_same_thread=False)
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     cur = conn.cursor()
-    cur.execute(
-        """
+
+    # 1. 즐겨찾기 테이블
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS favorites (
+            chord_name TEXT PRIMARY KEY,
+            added_at TEXT
+        )
+    """)
+
+    # 2. 어려운 코드(나만의 집중 연습 코드) 테이블
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS difficult_chords (
+            chord_name TEXT PRIMARY KEY,
+            memo TEXT,
+            added_at TEXT
+        )
+    """)
+
+    # 3. 연습 기록 테이블 (기존 호환 컬럼 유지)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS practice_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            practice_date TEXT NOT NULL,
-            minutes INTEGER NOT NULL,
-            chord_name TEXT NOT NULL,
-            activity_type TEXT NOT NULL,
-            difficulty_felt TEXT DEFAULT '보통'
+            practice_date TEXT,
+            chord_name TEXT,
+            duration_minutes INTEGER,
+            bpm INTEGER,
+            notes TEXT
         )
-        """
-    )
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS user_songs (
+    """)
+
+    # 4. 나만의 노래 연습실 테이블 (기존 호환 컬럼 유지)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS my_songs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            artist TEXT NOT NULL,
-            progression TEXT NOT NULL,
-            bpm INTEGER NOT NULL,
-            difficulty TEXT NOT NULL,
+            title TEXT,
+            artist TEXT,
+            progression TEXT,
+            bpm INTEGER,
+            difficulty TEXT,
             completed INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL
+            created_at TEXT
         )
-        """
-    )
-    cur.execute("SELECT COUNT(*) FROM user_songs")
-    if cur.fetchone()[0] == 0:
-        sample_songs = [
-            ("Stand By Me (입문 스트로크)", "Ben E. King", "G - Em - C - D", 118, "초급", 0, datetime.now().strftime("%Y-%m-%d")),
-            ("Let It Be (기본 코드 진행)", "The Beatles", "C - G - Am - F", 76, "초급", 1, datetime.now().strftime("%Y-%m-%d")),
-            ("벚꽃 엔딩 (셔플 리듬)", "버스커 버스커", "G - Em7 - Am7 - D7", 104, "초중급", 0, datetime.now().strftime("%Y-%m-%d")),
-        ]
-        cur.executemany(
-            "INSERT INTO user_songs (title, artist, progression, bpm, difficulty, completed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            sample_songs,
-        )
+    """)
+
     conn.commit()
     conn.close()
 
+init_db()
 
-def log_practice(minutes: int, chord_name: str, activity_type: str, difficulty_felt: str = "보통"):
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    cur.execute(
-        "INSERT INTO practice_logs (practice_date, minutes, chord_name, activity_type, difficulty_felt) VALUES (?, ?, ?, ?, ?)",
-        (today_str, max(1, int(minutes)), chord_name, activity_type, difficulty_felt),
-    )
+# --- 즐겨찾기 DB 함수 ---
+def get_favorites():
+    conn = get_connection()
+    rows = conn.execute("SELECT chord_name FROM favorites ORDER BY added_at DESC").fetchall()
+    conn.close()
+    return [r[0] for r in rows]
+
+def toggle_favorite(chord_name):
+    conn = get_connection()
+    exists = conn.execute("SELECT 1 FROM favorites WHERE chord_name = ?", (chord_name,)).fetchone()
+    if exists:
+        conn.execute("DELETE FROM favorites WHERE chord_name = ?", (chord_name,))
+    else:
+        conn.execute("INSERT INTO favorites (chord_name, added_at) VALUES (?, ?)",
+                     (chord_name, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     conn.commit()
     conn.close()
 
+# --- 어려운 코드(나만의 코드) DB 함수 ---
+def get_difficult_chords():
+    conn = get_connection()
+    rows = conn.execute("SELECT chord_name, memo, added_at FROM difficult_chords ORDER BY added_at DESC").fetchall()
+    conn.close()
+    return rows
 
-def fetch_practice_df() -> pd.DataFrame:
-    conn = sqlite3.connect(DB_PATH)
+def save_difficult_chord(chord_name, memo=""):
+    conn = get_connection()
+    conn.execute("""
+        INSERT OR REPLACE INTO difficult_chords (chord_name, memo, added_at)
+        VALUES (?, ?, ?)
+    """, (chord_name, memo, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    conn.commit()
+    conn.close()
+
+def remove_difficult_chord(chord_name):
+    conn = get_connection()
+    conn.execute("DELETE FROM difficult_chords WHERE chord_name = ?", (chord_name,))
+    conn.commit()
+    conn.close()
+
+# --- 연습 기록 DB 함수 ---
+def add_practice_log(chord_name, duration_minutes, bpm=80, notes=""):
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO practice_logs (practice_date, chord_name, duration_minutes, bpm, notes)
+        VALUES (?, ?, ?, ?, ?)
+    """, (datetime.now().strftime("%Y-%m-%d"), chord_name, int(duration_minutes), int(bpm), notes))
+    conn.commit()
+    conn.close()
+
+def get_practice_logs():
+    conn = get_connection()
     df = pd.read_sql_query("SELECT * FROM practice_logs ORDER BY id DESC", conn)
     conn.close()
     return df
 
-
-def fetch_songs_df() -> pd.DataFrame:
-    conn = sqlite3.connect(DB_PATH)
-    df = pd.read_sql_query("SELECT * FROM user_songs ORDER BY id DESC", conn)
+# --- 노래 연습실 DB 함수 ---
+def get_songs():
+    conn = get_connection()
+    df = pd.read_sql_query("SELECT * FROM my_songs ORDER BY id DESC", conn)
     conn.close()
     return df
 
-
-def add_user_song(title: str, artist: str, progression: str, bpm: int, difficulty: str):
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO user_songs (title, artist, progression, bpm, difficulty, completed, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
-        (title.strip(), artist.strip() or "미상", progression.strip(), int(bpm), difficulty, datetime.now().strftime("%Y-%m-%d")),
-    )
+def add_song(title, artist, progression, bpm, difficulty):
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO my_songs (title, artist, progression, bpm, difficulty, completed, created_at)
+        VALUES (?, ?, ?, ?, ?, 0, ?)
+    """, (title, artist, progression, int(bpm), difficulty, datetime.now().strftime("%Y-%m-%d")))
     conn.commit()
     conn.close()
 
-
-def toggle_song_complete(song_id: int, current_status: int):
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("UPDATE user_songs SET completed = ? WHERE id = ?", (0 if current_status else 1, int(song_id)))
+def toggle_song_complete(song_id, current_val):
+    conn = get_connection()
+    new_val = 0 if current_val == 1 else 1
+    conn.execute("UPDATE my_songs SET completed = ? WHERE id = ?", (new_val, song_id))
     conn.commit()
     conn.close()
 
-
-def delete_user_song(song_id: int):
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("DELETE FROM user_songs WHERE id = ?", (int(song_id),))
+def delete_song(song_id):
+    conn = get_connection()
+    conn.execute("DELETE FROM my_songs WHERE id = ?", (song_id,))
     conn.commit()
     conn.close()
 
-
-init_db()
-
 # ==============================================================================
-# 3. 기타 코드 데이터베이스 및 음악 이론 엔진
+# 5. SVG 코드 다이어그램 렌더러 & 오디오 합성 엔진
 # ==============================================================================
-CHORD_DB = {
-    "C": {
-        "full_name": "C Major (C 메이저)",
-        "frets": [-1, 3, 2, 0, 1, 0],
-        "fingers": [0, 3, 2, 0, 1, 0],
-        "notes": ["C", "E", "G"],
-        "difficulty": "초급",
-        "alternatives": ["Cmaj7", "Cadd9", "Am"],
-        "tips": "6번줄은 엄지로 살짝 닿게 하여 뮤트하고, 1번줄 개방현 소리가 2번줄 약지에 닿아 막히지 않도록 손가락을 세워 잡으세요.",
-    },
-    "D": {
-        "full_name": "D Major (D 메이저)",
-        "frets": [-1, -1, 0, 2, 3, 2],
-        "fingers": [0, 0, 0, 1, 3, 2],
-        "notes": ["D", "F#", "A"],
-        "difficulty": "초급",
-        "alternatives": ["Dsus4", "Dsus2", "Dmaj7"],
-        "tips": "5번·6번줄은 치지 않고 4번줄부터 아래로 스트로크합니다. 3번 약지가 1번줄을 건드리지 않게 주의하세요.",
-    },
-    "E": {
-        "full_name": "E Major (E 메이저)",
-        "frets": [0, 2, 2, 1, 0, 0],
-        "fingers": [0, 2, 3, 1, 0, 0],
-        "notes": ["E", "G#", "B"],
-        "difficulty": "초급",
-        "alternatives": ["Em", "E7", "Emaj7"],
-        "tips": "6개 줄을 모두 시원하게 울릴 수 있는 코드입니다. Em 코드 모양에서 3번줄 1프렛에 검지만 추가하면 됩니다.",
-    },
-    "F": {
-        "full_name": "F Major (F 메이저 - 바레)",
-        "frets": [1, 3, 3, 2, 1, 1],
-        "fingers": [1, 3, 4, 2, 1, 1],
-        "notes": ["F", "A", "C"],
-        "difficulty": "중급",
-        "alternatives": ["Fmaj7", "Dm7", "C"],
-        "tips": "초보자의 첫 번째 관문인 바레 코드입니다. 검지 옆날로 1프렛 전체를 누르고 엄지는 넥 뒤 중앙에 위치시켜 지렛대 힘을 활용하세요.",
-    },
-    "G": {
-        "full_name": "G Major (G 메이저)",
-        "frets": [3, 2, 0, 0, 0, 3],
-        "fingers": [2, 1, 0, 0, 0, 3],
-        "notes": ["G", "B", "D"],
-        "difficulty": "초급",
-        "alternatives": ["G6", "G7", "Em"],
-        "tips": "중지(6번줄 3프렛)와 검지(5번줄 2프렛)를 먼저 위치시킨 뒤 약지(또는 새끼손가락)로 1번줄 3프렛을 누르면 안정적입니다.",
-    },
-    "A": {
-        "full_name": "A Major (A 메이저)",
-        "frets": [-1, 0, 2, 2, 2, 0],
-        "fingers": [0, 0, 1, 2, 3, 0],
-        "notes": ["A", "C#", "E"],
-        "difficulty": "초급",
-        "alternatives": ["Asus2", "Asus4", "A7"],
-        "tips": "2프렛 한 칸에 세 손가락이 모이므로 손가락 끝을 세워 1번줄 개방현이 울리도록 공간을 확보하세요.",
-    },
-    "B": {
-        "full_name": "B Major (B 메이저 - 바레)",
-        "frets": [-1, 2, 4, 4, 4, 2],
-        "fingers": [0, 1, 2, 3, 4, 1],
-        "notes": ["B", "D#", "F#"],
-        "difficulty": "중급",
-        "alternatives": ["B7", "Bsus4", "G#m"],
-        "tips": "검지로 2프렛(1~5번줄)을 바레로 잡고, 4프렛의 4·3·2번줄을 약지 하나로 눕혀 잡는 방식도 많이 쓰입니다.",
-    },
-    "Cm": {
-        "full_name": "C Minor (C 마이너)",
-        "frets": [-1, 3, 5, 5, 4, 3],
-        "fingers": [0, 1, 3, 4, 2, 1],
-        "notes": ["C", "D#", "G"],
-        "difficulty": "중급",
-        "alternatives": ["Cm7", "Ab", "Fm"],
-        "tips": "Am 코드 모양을 그대로 3프렛으로 평행 이동한 바레 코드입니다. 6번줄은 검지 끝으로 살짝 뮤트하세요.",
-    },
-    "Dm": {
-        "full_name": "D Minor (D 마이너)",
-        "frets": [-1, -1, 0, 2, 3, 1],
-        "fingers": [0, 0, 0, 2, 3, 1],
-        "notes": ["D", "F", "A"],
-        "difficulty": "초급",
-        "alternatives": ["Dm7", "F", "Bb"],
-        "tips": "4번줄 개방현이 근음(D)입니다. 1번줄 1프렛 검지가 다른 줄을 건드리지 않게 손목을 약간 앞으로 내밀어 보세요.",
-    },
-    "Em": {
-        "full_name": "E Minor (E 마이너)",
-        "frets": [0, 2, 2, 0, 0, 0],
-        "fingers": [0, 2, 3, 0, 0, 0],
-        "notes": ["E", "G", "B"],
-        "difficulty": "초급",
-        "alternatives": ["Em7", "G", "C"],
-        "tips": "기타에서 가장 배우기 쉬운 기본 코드입니다. 중지와 약지로 5·4번줄 2프렛을 누르고 6줄 모두 연주합니다.",
-    },
-    "Fm": {
-        "full_name": "F Minor (F 마이너)",
-        "frets": [1, 3, 3, 1, 1, 1],
-        "fingers": [1, 3, 4, 1, 1, 1],
-        "notes": ["F", "G#", "C"],
-        "difficulty": "중급",
-        "alternatives": ["Fm7", "Db", "Ab"],
-        "tips": "F 메이저에서 중지(3번줄 2프렛)만 떼면 됩니다. 중지로 검지 위를 살짝 눌러 바레 힘을 보강할 수 있습니다.",
-    },
-    "Gm": {
-        "full_name": "G Minor (G 마이너)",
-        "frets": [3, 5, 5, 3, 3, 3],
-        "fingers": [1, 3, 4, 1, 1, 1],
-        "notes": ["G", "A#", "D"],
-        "difficulty": "중급",
-        "alternatives": ["Gm7", "Bb", "Eb"],
-        "tips": "Fm 바레 코드를 그대로 3프렛으로 이동한 형태입니다. 3번줄 3프렛 소리가 깔끔하게 나는지 한 줄씩 확인하세요.",
-    },
-    "Am": {
-        "full_name": "A Minor (A 마이너)",
-        "frets": [-1, 0, 2, 2, 1, 0],
-        "fingers": [0, 0, 2, 3, 1, 0],
-        "notes": ["A", "C", "E"],
-        "difficulty": "초급",
-        "alternatives": ["Am7", "C", "Fmaj7"],
-        "tips": "E 메이저와 손가락 모양이 완전히 같고 한 줄씩 아래로 내린 형태입니다. 6번줄은 뮤트하고 5번줄부터 연주합니다.",
-    },
-    "Bm": {
-        "full_name": "B Minor (B 마이너)",
-        "frets": [-1, 2, 4, 4, 3, 2],
-        "fingers": [0, 1, 3, 4, 2, 1],
-        "notes": ["B", "D", "F#"],
-        "difficulty": "중급",
-        "alternatives": ["Bm7", "D", "G"],
-        "tips": "2프렛 바레 코드입니다. 처음엔 6번줄을 제외한 약식(x-x-4-4-3-2)으로 연습한 뒤 바레로 확장하면 훨씬 수월합니다.",
-    },
-    "C7": {
-        "full_name": "C Dominant 7 (C 세븐)",
-        "frets": [-1, 3, 2, 3, 1, 0],
-        "fingers": [0, 3, 2, 4, 1, 0],
-        "notes": ["C", "E", "G", "Bb"],
-        "difficulty": "초중급",
-        "alternatives": ["C", "C9", "F"],
-        "tips": "기본 C 코드에 새끼손가락으로 3번줄 3프렛(Bb)만 추가하면 블루지하고 긴장감 있는 C7 사운드가 완성됩니다.",
-    },
-    "D7": {
-        "full_name": "D Dominant 7 (D 세븐)",
-        "frets": [-1, -1, 0, 2, 1, 2],
-        "fingers": [0, 0, 0, 2, 1, 3],
-        "notes": ["D", "F#", "A", "C"],
-        "difficulty": "초급",
-        "alternatives": ["D", "G", "Am7"],
-        "tips": "D 코드와 삼각형 방향이 반대입니다. 검지가 2번줄 1프렛을 기준으로 중심을 잡아줍니다.",
-    },
-    "E7": {
-        "full_name": "E Dominant 7 (E 세븐)",
-        "frets": [0, 2, 0, 1, 0, 0],
-        "fingers": [0, 2, 0, 1, 0, 0],
-        "notes": ["E", "G#", "B", "D"],
-        "difficulty": "초급",
-        "alternatives": ["E", "Em7", "A"],
-        "tips": "E 코드에서 약지(4번줄 2프렛)만 떼어 개방현 D음을 울려주면 됩니다.",
-    },
-    "G7": {
-        "full_name": "G Dominant 7 (G 세븐)",
-        "frets": [3, 2, 0, 0, 0, 1],
-        "fingers": [3, 2, 0, 0, 0, 1],
-        "notes": ["G", "B", "D", "F"],
-        "difficulty": "초급",
-        "alternatives": ["G", "C", "Dm7"],
-        "tips": "C 코드와 손가락 이동 동선이 매우 비슷해 C ↔ G7 전환 연습에 최적입니다.",
-    },
-    "A7": {
-        "full_name": "A Dominant 7 (A 세븐)",
-        "frets": [-1, 0, 2, 0, 2, 0],
-        "fingers": [0, 0, 2, 0, 3, 0],
-        "notes": ["A", "C#", "E", "G"],
-        "difficulty": "초급",
-        "alternatives": ["A", "Asus4", "D"],
-        "tips": "4번줄과 2번줄의 2프렛만 누르고 3번줄 개방현(G)을 울려 시원한 울림을 만듭니다.",
-    },
-    "Cmaj7": {
-        "full_name": "C Major 7 (C 메이저 세븐)",
-        "frets": [-1, 3, 2, 0, 0, 0],
-        "fingers": [0, 3, 2, 0, 0, 0],
-        "notes": ["C", "E", "G", "B"],
-        "difficulty": "초급",
-        "alternatives": ["C", "Am7", "Fmaj7"],
-        "tips": "C 코드에서 검지만 떼면 몽환적이고 세련된 발라드 사운드의 Cmaj7이 됩니다.",
-    },
-    "Dmaj7": {
-        "full_name": "D Major 7 (D 메이저 세븐)",
-        "frets": [-1, -1, 0, 2, 2, 2],
-        "fingers": [0, 0, 0, 1, 2, 3],
-        "notes": ["D", "F#", "A", "C#"],
-        "difficulty": "초급",
-        "alternatives": ["D", "Bm7", "Gmaj7"],
-        "tips": "검지 하나로 1·2·3번줄 2프렛을 살짝 눕혀 잡으면 코드 전환이 훨씬 빨라집니다.",
-    },
-    "Fmaj7": {
-        "full_name": "F Major 7 (F 메이저 세븐)",
-        "frets": [-1, -1, 3, 2, 1, 0],
-        "fingers": [0, 0, 3, 2, 1, 0],
-        "notes": ["F", "A", "C", "E"],
-        "difficulty": "초급",
-        "alternatives": ["F", "Dm7", "Am"],
-        "tips": "바레 F 코드가 어려운 초보자가 C 코드에서 약지·중지만 한 줄씩 내려 바로 대체할 수 있는 효자 코드입니다.",
-    },
-    "Am7": {
-        "full_name": "A Minor 7 (A 마이너 세븐)",
-        "frets": [-1, 0, 2, 0, 1, 0],
-        "fingers": [0, 0, 2, 0, 1, 0],
-        "notes": ["A", "C", "E", "G"],
-        "difficulty": "초급",
-        "alternatives": ["Am", "C", "Fmaj7"],
-        "tips": "Am 코드에서 약지(3번줄 2프렛)만 떼어 개방현 G음을 더해줍니다.",
-    },
-    "Em7": {
-        "full_name": "E Minor 7 (E 마이너 세븐)",
-        "frets": [0, 2, 2, 0, 3, 0],
-        "fingers": [0, 1, 2, 0, 3, 0],
-        "notes": ["E", "G", "B", "D"],
-        "difficulty": "초급",
-        "alternatives": ["Em", "G", "Cadd9"],
-        "tips": "Em 코드에 2번줄 3프렛(D)을 더해 풍성한 어쿠스틱 팝 사운드를 냅니다.",
-    },
-    "Csus2": {
-        "full_name": "C Suspended 2 (C 서스포)",
-        "frets": [-1, 3, 0, 0, 1, 0],
-        "fingers": [0, 3, 0, 0, 1, 0],
-        "notes": ["C", "D", "G"],
-        "difficulty": "초급",
-        "alternatives": ["C", "Cmaj7", "G"],
-        "tips": "3음(E) 대신 2음(D, 4번줄 개방현)을 울려 맑고 열린 느낌을 줍니다.",
-    },
-    "Csus4": {
-        "full_name": "C Suspended 4 (C 서스포)",
-        "frets": [-1, 3, 3, 0, 1, 0],
-        "fingers": [0, 3, 4, 0, 1, 0],
-        "notes": ["C", "F", "G"],
-        "difficulty": "초중급",
-        "alternatives": ["C", "F", "G7"],
-        "tips": "C 코드 상태에서 새끼손가락으로 4번줄 3프렛을 눌러 Csus4 → C 해결 진행을 연습해 보세요.",
-    },
-    "Dsus4": {
-        "full_name": "D Suspended 4 (D 서스포)",
-        "frets": [-1, -1, 0, 2, 3, 3],
-        "fingers": [0, 0, 0, 1, 3, 4],
-        "notes": ["D", "G", "A"],
-        "difficulty": "초급",
-        "alternatives": ["D", "Dsus2", "G"],
-        "tips": "D 코드를 잡은 상태에서 새끼손가락으로 1번줄 3프렛만 추가하면 됩니다. 어쿠스틱 반주의 필수 장식 코드입니다.",
-    },
-    "F#m": {
-        "full_name": "F# Minor (F샵 마이너)",
-        "frets": [2, 4, 4, 2, 2, 2],
-        "fingers": [1, 3, 4, 1, 1, 1],
-        "notes": ["F#", "A", "C#"],
-        "difficulty": "중급",
-        "alternatives": ["F#m7", "A", "Dmaj7"],
-        "tips": "A 키 곡에서 매우 자주 등장하는 2프렛 바레 코드입니다. 검지를 살짝 바깥쪽으로 굴려 뼈 부분으로 줄을 누르면 힘이 덜 듭니다.",
-    },
-    "C#m": {
-        "full_name": "C# Minor (C샵 마이너)",
-        "frets": [-1, 4, 6, 6, 5, 4],
-        "fingers": [0, 1, 3, 4, 2, 1],
-        "notes": ["C#", "E", "G#"],
-        "difficulty": "중급",
-        "alternatives": ["C#m7", "E", "A"],
-        "tips": "E 키 곡의 대표 단조 코드입니다. 4프렛에서 5번줄부터 1번줄까지 검지로 바레를 잡습니다.",
-    },
-    "Bb": {
-        "full_name": "Bb Major (B플랫 메이저)",
-        "frets": [-1, 1, 3, 3, 3, 1],
-        "fingers": [0, 1, 2, 3, 4, 1],
-        "notes": ["Bb", "D", "F"],
-        "difficulty": "중급",
-        "alternatives": ["Bbmaj7", "Gm", "F"],
-        "tips": "1프렛 바레 코드입니다. 손목에 과도한 힘을 주지 말고 팔 전체를 몸쪽으로 살짝 당기는 느낌으로 줄을 누르세요.",
-    },
-    "Eb": {
-        "full_name": "Eb Major (E플랫 메이저)",
-        "frets": [-1, -1, 1, 3, 4, 3],
-        "fingers": [0, 0, 1, 2, 4, 3],
-        "notes": ["Eb", "G", "Bb"],
-        "difficulty": "중급",
-        "alternatives": ["Ebmaj7", "Cm", "Ab"],
-        "tips": "D 코드 모양을 1프렛 올리고 4번줄 1프렛을 검지로 짚는 형태입니다. 5·6번줄은 뮤트합니다.",
-    },
-    "Ab": {
-        "full_name": "Ab Major (A플랫 메이저)",
-        "frets": [4, 6, 6, 5, 4, 4],
-        "fingers": [1, 3, 4, 2, 1, 1],
-        "notes": ["Ab", "C", "Eb"],
-        "difficulty": "중급",
-        "alternatives": ["Abmaj7", "Fm", "Db"],
-        "tips": "F 메이저 바레 코드 모양을 그대로 4프렛으로 이동한 코드입니다.",
-    },
-}
+FINGER_NAMES = {0: "개방/미사용", 1: "검지(1)", 2: "중지(2)", 3: "약지(3)", 4: "새끼(4)"}
+STRING_LABELS = ["6번줄(E)", "5번줄(A)", "4번줄(D)", "3번줄(G)", "2번줄(B)", "1번줄(e)"]
 
-NOTE_NAMES_SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-OPEN_STRING_MIDI = [40, 45, 50, 55, 59, 64]
-STRING_LABELS = ["6(E)", "5(A)", "4(D)", "3(G)", "2(B)", "1(e)"]
+def render_chord_diagram_svg(chord_data, width=260, height=310):
+    """
+    실제 기타를 정면에서 바라본 표준 코드 다이어그램 SVG 생성
+    왼쪽 -> 오른쪽: 6번줄(굵은 E) -> 5(A) -> 4(D) -> 3(G) -> 2(B) -> 1번줄(얇은 e)
+    """
+    frets = chord_data["frets"]
+    fingers = chord_data["fingers"]
+    base_fret = chord_data.get("base_fret", 1)
 
-FINGER_COLORS = {
-    1: "#FBBF24",
-    2: "#34D399",
-    3: "#60A5FA",
-    4: "#F472B6",
-}
+    # 1프렛이 아닌 경우 시작 프렛 계산
+    pressed_frets = [f for f in frets if f > 0]
+    min_fret = min(pressed_frets) if pressed_frets else 1
+    max_fret = max(pressed_frets) if pressed_frets else 4
+    start_fret = 1 if max_fret <= 4 else min_fret
 
-
-def get_note_at(string_idx: int, fret: int) -> str:
-    midi_val = OPEN_STRING_MIDI[string_idx] + fret
-    return NOTE_NAMES_SHARP[midi_val % 12]
-
-
-# ==============================================================================
-# 4. SVG 코드 다이어그램 렌더러
-# ==============================================================================
-def render_chord_diagram_svg(chord_name: str, width: int = 230, height: int = 285) -> str:
-    data = CHORD_DB.get(chord_name)
-    if not data:
-        data = {"full_name": chord_name, "frets": [-1, 0, 0, 0, 0, 0], "fingers": [0, 0, 0, 0, 0, 0]}
-
-    frets = data["frets"]
-    fingers = data["fingers"]
-    positive_frets = [f for f in frets if f > 0]
-    min_fret = min(positive_frets) if positive_frets else 1
-    max_fret = max(positive_frets) if positive_frets else 4
-    base_fret = 1 if max_fret <= 4 else min_fret
-
-    margin_left = 44
-    margin_top = 42
-    board_w = width - 72
-    board_h = height - 92
-    num_frets = 4
-    string_gap = board_w / 5.0
-    fret_gap = board_h / float(num_frets)
+    margin_x = 42
+    margin_top = 48
+    grid_w = width - margin_x * 2
+    grid_h = height - margin_top - 45
+    num_frets = 5
+    string_gap = grid_w / 5
+    fret_gap = grid_h / num_frets
 
     svg = [f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg">']
-    svg.append(
-        """
-        <defs>
-            <linearGradient id="rosewoodGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#5C3822"/>
-                <stop offset="35%" stop-color="#75472B"/>
-                <stop offset="70%" stop-color="#593520"/>
-                <stop offset="100%" stop-color="#472918"/>
-            </linearGradient>
-            <filter id="dotShadow" x="-20%" y="-20%" width="140%" height="140%">
-                <feDropShadow dx="1" dy="2" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.75"/>
-            </filter>
-        </defs>
-        """
-    )
+    # 배경 카드
+    svg.append(f'<rect x="4" y="4" width="{width-8}" height="{height-8}" rx="14" fill="#FFFDF9" stroke="#DFD3C3" stroke-width="2"/>')
 
-    svg.append(
-        f'<rect x="{margin_left}" y="{margin_top}" width="{board_w}" height="{board_h}" '
-        f'rx="4" fill="url(#rosewoodGrad)" stroke="#2A180D" stroke-width="2"/>'
-    )
+    # 시작 프렛 번호 표기 (1프렛이 아닐 때)
+    if start_fret > 1:
+        svg.append(f'<text x="14" y="{margin_top + fret_gap*0.65}" font-size="13" font-weight="bold" fill="#D96B27">{start_fret}fr</text>')
 
-    if base_fret == 1:
-        svg.append(
-            f'<rect x="{margin_left - 1}" y="{margin_top - 4}" width="{board_w + 2}" height="6" rx="2" fill="#FFFDF9"/>'
-        )
-    else:
-        svg.append(
-            f'<text x="{margin_left - 12}" y="{margin_top + fret_gap * 0.65}" fill="#FCD34D" '
-            f'font-size="13" font-weight="900" text-anchor="end">{base_fret}fr</text>'
-        )
+    # 상단 너트(1프렛일 때 두껍게)
+    nut_thickness = 6 if start_fret == 1 else 2
+    svg.append(f'<line x1="{margin_x}" y1="{margin_top}" x2="{margin_x + grid_w}" y2="{margin_top}" stroke="#2C1E16" stroke-width="{nut_thickness}" stroke-linecap="round"/>')
 
-    for f_idx in range(num_frets + 1):
-        y = margin_top + f_idx * fret_gap
-        stroke_w = 3 if f_idx == 0 else 2.2
-        stroke_col = "#E7D9C6" if f_idx > 0 else "#FFFDF9"
-        svg.append(
-            f'<line x1="{margin_left}" y1="{y}" x2="{margin_left + board_w}" y2="{y}" '
-            f'stroke="{stroke_col}" stroke-width="{stroke_w}"/>'
-        )
-        if f_idx < num_frets:
-            label_num = base_fret + f_idx
-            svg.append(
-                f'<text x="{margin_left - 14}" y="{y + fret_gap * 0.62}" fill="#FFFDF9" '
-                f'font-size="14" font-weight="900" text-anchor="middle">{label_num}</text>'
-            )
+    # 가로 프렛 선
+    for f in range(1, num_frets + 1):
+        y = margin_top + f * fret_gap
+        svg.append(f'<line x1="{margin_x}" y1="{y}" x2="{margin_x + grid_w}" y2="{y}" stroke="#8C7665" stroke-width="1.5"/>')
 
-    string_widths = [3.0, 2.5, 2.1, 1.7, 1.3, 1.0]
-    for s_idx in range(6):
-        x = margin_left + s_idx * string_gap
-        svg.append(
-            f'<line x1="{x}" y1="{margin_top}" x2="{x}" y2="{margin_top + board_h}" '
-            f'stroke="#F5EDE2" stroke-width="{string_widths[s_idx]}"/>'
-        )
+    # 세로 기타 줄 (6번줄 -> 1번줄, 굵기 차등)
+    string_widths = [2.6, 2.2, 1.9, 1.6, 1.3, 1.0]
+    short_names = ["E", "A", "D", "G", "B", "e"]
+    for s in range(6):
+        x = margin_x + s * string_gap
+        svg.append(f'<line x1="{x}" y1="{margin_top}" x2="{x}" y2="{margin_top + grid_h}" stroke="#4A3222" stroke-width="{string_widths[s]}"/>')
+        # 하단 줄 이름
+        svg.append(f'<text x="{x}" y="{margin_top + grid_h + 22}" font-size="12" font-weight="700" text-anchor="middle" fill="#6E5849">{short_names[s]}</text>')
 
-        fret_val = frets[s_idx]
-        if fret_val == 0:
-            svg.append(
-                f'<text x="{x}" y="{margin_top - 12}" fill="#FFFDF9" font-size="15" '
-                f'font-weight="900" text-anchor="middle">0</text>'
-            )
-        elif fret_val == -1:
-            svg.append(
-                f'<text x="{x}" y="{margin_top - 12}" fill="#FCA5A5" font-size="15" '
-                f'font-weight="900" text-anchor="middle">X</text>'
-            )
+    # 바레(Barre) 감지 및 렌더링 (같은 프렛에 손가락 1번이 2개 이상 있을 때)
+    one_finger_strings = [i for i, (fr, fn) in enumerate(zip(frets, fingers)) if fn == 1 and fr > 0]
+    if len(one_finger_strings) >= 2:
+        barre_fret = frets[one_finger_strings[0]]
+        if all(frets[i] == barre_fret for i in one_finger_strings):
+            rel_f = barre_fret - start_fret + 1
+            if 1 <= rel_f <= num_frets:
+                y_barre = margin_top + (rel_f - 0.5) * fret_gap
+                x_start = margin_x + min(one_finger_strings) * string_gap
+                x_end = margin_x + max(one_finger_strings) * string_gap
+                svg.append(f'<line x1="{x_start}" y1="{y_barre}" x2="{x_end}" y2="{y_barre}" stroke="#D96B27" stroke-width="18" stroke-linecap="round" opacity="0.88"/>')
 
-    for s_idx in range(6):
-        fret_val = frets[s_idx]
-        finger_num = fingers[s_idx]
-        if fret_val > 0:
-            rel_fret = fret_val - base_fret + 1
-            if 1 <= rel_fret <= num_frets:
-                cx = margin_left + s_idx * string_gap
-                cy = margin_top + (rel_fret - 0.5) * fret_gap
-                fill_col = FINGER_COLORS.get(finger_num, "#FFFFFF")
-                svg.append(
-                    f'<circle cx="{cx}" cy="{cy}" r="11.5" fill="{fill_col}" stroke="#120D09" '
-                    f'stroke-width="2" filter="url(#dotShadow)"/>'
-                )
-                label_txt = str(finger_num) if finger_num > 0 else "●"
-                svg.append(
-                    f'<text x="{cx}" y="{cy + 4.5}" fill="#120D09" font-size="13.5" '
-                    f'font-weight="900" text-anchor="middle">{label_txt}</text>'
-                )
+    # 상단 X(뮤트), O(개방현) 및 운지 점(Dot) + 손가락 번호 렌더링
+    for s in range(6):
+        x = margin_x + s * string_gap
+        fr = frets[s]
+        fn = fingers[s]
 
-    svg.append(
-        f'<text x="{margin_left + board_w / 2}" y="{height - 14}" fill="#FCD34D" '
-        f'font-size="19" font-weight="900" text-anchor="middle">{chord_name}</text>'
-    )
-    svg.append("</svg>")
-    return "".join(svg)
+        if fr == -1:
+            # 뮤트 (X)
+            svg.append(f'<text x="{x}" y="{margin_top - 14}" font-size="15" font-weight="800" text-anchor="middle" fill="#B5493A">✕</text>')
+        elif fr == 0:
+            # 개방현 (O)
+            svg.append(f'<circle cx="{x}" cy="{margin_top - 19}" r="6" fill="none" stroke="#2C1E16" stroke-width="2"/>')
+        else:
+            rel_f = fr - start_fret + 1
+            if 1 <= rel_f <= num_frets:
+                y = margin_top + (rel_f - 0.5) * fret_gap
+                svg.append(f'<circle cx="{x}" cy="{y}" r="11.5" fill="#D96B27" stroke="#2C1E16" stroke-width="1.8"/>')
+                if fn > 0:
+                    svg.append(f'<text x="{x}" y="{y + 4}" font-size="11" font-weight="800" text-anchor="middle" fill="#FFFFFF">{fn}</text>')
 
+    svg.append('</svg>')
+    return "\n".join(svg)
 
-# ==============================================================================
-# 5. 인터랙티브 12프렛 기타 지판 HTML/JS 위젯
-# ==============================================================================
-def render_interactive_fretboard_html(selected_chord: str, show_all_notes: bool = True):
-    chord_info = CHORD_DB.get(selected_chord, {"frets": [-1, -1, -1, -1, -1, -1], "fingers": [0, 0, 0, 0, 0, 0]})
-    frets_json = json.dumps(chord_info["frets"])
-    fingers_json = json.dumps(chord_info["fingers"])
-    show_notes_js = "true" if show_all_notes else "false"
+# --- 사운드 합성 엔진 (외부 파일 없이 순수 Python Wave 합성) ---
+OPEN_STRING_FREQS = [82.41, 110.00, 146.83, 196.00, 246.94, 329.63]  # E2, A2, D3, G3, B3, E4
+NOTE_NAMES_SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+OPEN_MIDI = [40, 45, 50, 55, 59, 64]
 
-    html_code = f"""
-    <div id="fretboard-wrap" style="background:#1A130E; border:1.5px solid #6B472E; border-radius:14px; padding:16px; color:#FFFDF9; font-family:'Noto Sans KR',sans-serif;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-            <div>
-                <span style="background:#F59E0B; color:#120D09; font-weight:900; padding:4px 11px; border-radius:8px; font-size:0.9rem;">선택 코드: {selected_chord}</span>
-                <span id="clicked-note-readout" style="margin-left:12px; color:#FCD34D; font-weight:800; font-size:0.96rem;">지판 위의 프렛을 클릭해 음을 확인하고 나만의 코드를 조합해 보세요!</span>
-            </div>
-            <button onclick="clearCustomNotes()" style="background:#4A2D18; color:#FFFDF9; border:1.5px solid #A3704B; border-radius:8px; padding:6px 13px; cursor:pointer; font-weight:800;">커스텀 선택 초기화</button>
-        </div>
-        <div style="overflow-x:auto;">
-            <canvas id="guitarFretboard" width="940" height="260" style="border-radius:10px; cursor:pointer; display:block; margin:0 auto;"></canvas>
-        </div>
-        <div id="custom-chord-panel" style="margin-top:12px; padding:11px 15px; background:#120D0A; border:1.5px solid #5C3D28; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div style="font-size:0.95rem; font-weight:700; color:#FFFDF9;">🎸 <b style="color:#FFFDF9;">직접 선택한 구성음:</b> <span id="selected-notes-list" style="color:#34D399; font-weight:900;">없음 (지판을 클릭하세요)</span></div>
-            <div style="font-size:0.95rem; font-weight:700; color:#FFFDF9;">🎵 <b style="color:#FFFDF9;">추정 코드 후보:</b> <span id="guessed-chord-name" style="color:#FCD34D; font-weight:900;">-</span></div>
-        </div>
-    </div>
+def get_note_name(string_idx, fret):
+    midi = OPEN_MIDI[string_idx] + fret
+    note = NOTE_NAMES_SHARP[midi % 12]
+    octave = (midi // 12) - 1
+    return f"{note}{octave}", note
 
-    <script>
-    const canvas = document.getElementById('guitarFretboard');
-    const ctx = canvas.getContext('2d');
-    const numFrets = 12;
-    const numStrings = 6;
-    const openMidi = [64, 59, 55, 50, 45, 40];
-    const stringNames = ['1번줄 (e)', '2번줄 (B)', '3번줄 (G)', '4번줄 (D)', '5번줄 (A)', '6번줄 (E)'];
-    const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-    const noteColors = {{
-        'C': '#F59E0B', 'C#': '#D97706', 'D': '#10B981', 'D#': '#059669',
-        'E': '#3B82F6', 'F': '#EC4899', 'F#': '#DB2777', 'G': '#8B5CF6',
-        'G#': '#7C3AED', 'A': '#EF4444', 'A#': '#DC2626', 'B': '#14B8A6'
-    }};
-    const fingerColors = {{1: '#FBBF24', 2: '#34D399', 3: '#60A5FA', 4: '#F472B6'}};
+def synth_pluck_wave(freqs, duration=1.4, strum_delay=0.045, sample_rate=22050):
+    """어쿠스틱 기타 발현 느낌의 배음 감쇠 파형 생성"""
+    total_samples = int(sample_rate * (duration + len(freqs) * strum_delay))
+    buffer = np.zeros(total_samples, dtype=np.float32)
 
-    const presetFrets = {frets_json}.slice().reverse();
-    const presetFingers = {fingers_json}.slice().reverse();
-    const showAllNotes = {show_notes_js};
+    for idx, f in enumerate(freqs):
+        if f <= 0:
+            continue
+        start = int(idx * strum_delay * sample_rate)
+        n_samp = int(duration * sample_rate)
+        t = np.linspace(0, duration, n_samp, endpoint=False)
+        # 기본음 + 2배음 + 3배음 조합 및 지수 감쇠
+        env = np.exp(-3.2 * t) * (1 - np.exp(-120 * t))
+        tone = (
+            0.60 * np.sin(2 * np.pi * f * t)
+            + 0.28 * np.sin(2 * np.pi * 2 * f * t) * np.exp(-2.0 * t)
+            + 0.12 * np.sin(2 * np.pi * 3 * f * t) * np.exp(-3.5 * t)
+        ) * env
+        end = min(total_samples, start + n_samp)
+        buffer[start:end] += tone[:end - start]
 
-    let customSelections = {{}};
+    max_val = np.max(np.abs(buffer))
+    if max_val > 0:
+        buffer = (buffer / max_val) * 0.85
 
-    const padLeft = 78;
-    const padTop = 28;
-    const padRight = 24;
-    const padBottom = 34;
-    const boardW = canvas.width - padLeft - padRight;
-    const boardH = canvas.height - padTop - padBottom;
-    const fretW = boardW / (numFrets + 1);
-    const stringH = boardH / (numStrings - 1);
+    pcm = (buffer * 32767).astype(np.int16)
+    bio = io.BytesIO()
+    with wave.open(bio, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return bio.getvalue()
 
-    function playPluck(midiNote) {{
-        try {{
-            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-            gain.gain.setValueAtTime(0.28, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.1);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start();
-            osc.stop(audioCtx.currentTime + 1.1);
-        }} catch(e) {{}}
-    }}
+def generate_chord_audio(frets):
+    freqs = []
+    for s_idx, fr in enumerate(frets):
+        if fr >= 0:
+            freqs.append(OPEN_STRING_FREQS[s_idx] * (2 ** (fr / 12.0)))
+    return synth_pluck_wave(freqs, duration=1.5, strum_delay=0.05)
 
-    function drawBoard() {{
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+def generate_single_note_audio(string_idx, fret):
+    freq = OPEN_STRING_FREQS[string_idx] * (2 ** (fret / 12.0))
+    return synth_pluck_wave([freq], duration=1.0, strum_delay=0.0)
 
-        const grad = ctx.createLinearGradient(padLeft + fretW, 0, canvas.width - padRight, 0);
-        grad.addColorStop(0, '#5C3822');
-        grad.addColorStop(0.5, '#73462A');
-        grad.addColorStop(1, '#4B2C1A');
-        ctx.fillStyle = grad;
-        ctx.fillRect(padLeft + fretW, padTop - 10, boardW - fretW, boardH + 20);
+def generate_metronome_bar_audio(bpm, beats=4):
+    """4박자 메트로놈 1마디 루프 WAV 생성 (강박 + 약박)"""
+    sr = 22050
+    beat_dur = 60.0 / bpm
+    total_samples = int(sr * beat_dur * beats)
+    buffer = np.zeros(total_samples, dtype=np.float32)
 
-        ctx.fillStyle = '#231914';
-        ctx.fillRect(padLeft, padTop - 10, fretW, boardH + 20);
+    for b in range(beats):
+        start = int(b * beat_dur * sr)
+        click_len = int(0.045 * sr)
+        t = np.linspace(0, 0.045, click_len, endpoint=False)
+        freq = 1100.0 if b == 0 else 720.0
+        click = np.sin(2 * np.pi * freq * t) * np.exp(-65 * t)
+        end = min(total_samples, start + click_len)
+        buffer[start:end] += click[:end - start]
 
-        const inlays = [3, 5, 7, 9, 12];
-        ctx.fillStyle = 'rgba(255, 253, 249, 0.28)';
-        inlays.forEach(f => {{
-            const cx = padLeft + (f + 0.5) * fretW;
-            if (f === 12) {{
-                ctx.beginPath(); ctx.arc(cx, padTop + stringH * 1.5, 6, 0, Math.PI * 2); ctx.fill();
-                ctx.beginPath(); ctx.arc(cx, padTop + stringH * 3.5, 6, 0, Math.PI * 2); ctx.fill();
-            }} else {{
-                ctx.beginPath(); ctx.arc(cx, padTop + boardH / 2, 6.5, 0, Math.PI * 2); ctx.fill();
-            }}
-        }});
-
-        for (let f = 0; f <= numFrets + 1; f++) {{
-            const x = padLeft + f * fretW;
-            ctx.strokeStyle = (f === 1) ? '#FFFDF9' : '#D5C3AC';
-            ctx.lineWidth = (f === 1) ? 5 : 2;
-            ctx.beginPath();
-            ctx.moveTo(x, padTop - 10);
-            ctx.lineTo(x, padTop + boardH + 10);
-            ctx.stroke();
-
-            if (f <= numFrets) {{
-                ctx.fillStyle = '#FFFDF9';
-                ctx.font = '800 12px JetBrains Mono, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(f === 0 ? 'OPEN' : f + 'fr', padLeft + (f + 0.5) * fretW, padTop + boardH + 26);
-            }}
-        }}
-
-        for (let s = 0; s < numStrings; s++) {{
-            const y = padTop + s * stringH;
-            ctx.fillStyle = '#FFFDF9';
-            ctx.font = '800 12px Noto Sans KR, sans-serif';
-            ctx.textAlign = 'right';
-            ctx.fillText(stringNames[s], padLeft - 8, y + 4);
-
-            ctx.strokeStyle = '#FFFDF9';
-            ctx.lineWidth = 1.3 + s * 0.42;
-            ctx.beginPath();
-            ctx.moveTo(padLeft, y);
-            ctx.lineTo(padLeft + boardW, y);
-            ctx.stroke();
-
-            if (showAllNotes) {{
-                for (let f = 0; f <= numFrets; f++) {{
-                    const midi = openMidi[s] + f;
-                    const nName = noteNames[midi % 12];
-                    const cx = padLeft + (f + 0.5) * fretW;
-                    ctx.fillStyle = noteColors[nName] || '#888';
-                    ctx.globalAlpha = 0.42;
-                    ctx.beginPath();
-                    ctx.arc(cx, y, 10.5, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.globalAlpha = 1.0;
-                    ctx.fillStyle = '#FFFDF9';
-                    ctx.font = '800 10.5px JetBrains Mono, sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.fillText(nName, cx, y + 3.8);
-                }}
-            }}
-
-            const pf = presetFrets[s];
-            const pFinger = presetFingers[s];
-            if (pf >= 0) {{
-                const cx = padLeft + (pf + 0.5) * fretW;
-                ctx.fillStyle = pf === 0 ? '#34D399' : (fingerColors[pFinger] || '#FBBF24');
-                ctx.beginPath();
-                ctx.arc(cx, y, 13.5, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.strokeStyle = '#120D09';
-                ctx.lineWidth = 2.2;
-                ctx.stroke();
-
-                ctx.fillStyle = '#120D09';
-                ctx.font = '900 12.5px Noto Sans KR, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(pf === 0 ? '0' : (pFinger > 0 ? pFinger : '●'), cx, y + 4.5);
-            }}
-
-            if (customSelections[s] !== undefined) {{
-                const cf = customSelections[s];
-                const cx = padLeft + (cf + 0.5) * fretW;
-                const midi = openMidi[s] + cf;
-                const nName = noteNames[midi % 12];
-                ctx.fillStyle = '#FFFFFF';
-                ctx.beginPath();
-                ctx.arc(cx, y, 14.5, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.strokeStyle = '#EF4444';
-                ctx.lineWidth = 3;
-                ctx.stroke();
-
-                ctx.fillStyle = '#120D09';
-                ctx.font = '900 11.5px JetBrains Mono, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(nName, cx, y + 4);
-            }}
-        }}
-    }}
-
-    function analyzeCustomChord() {{
-        const notes = [];
-        Object.keys(customSelections).forEach(s => {{
-            const f = customSelections[s];
-            const n = noteNames[(openMidi[s] + f) % 12];
-            if (!notes.includes(n)) notes.push(n);
-        }});
-        const listEl = document.getElementById('selected-notes-list');
-        const guessEl = document.getElementById('guessed-chord-name');
-        if (notes.length === 0) {{
-            listEl.textContent = '없음 (지판을 클릭하세요)';
-            guessEl.textContent = '-';
-            return;
-        }}
-        listEl.textContent = notes.join(' - ');
-
-        let matched = [];
-        for (let r = 0; r < 12; r++) {{
-            const root = noteNames[r];
-            const maj3 = noteNames[(r + 4) % 12];
-            const min3 = noteNames[(r + 3) % 12];
-            const perf5 = noteNames[(r + 7) % 12];
-            if (notes.includes(root) && notes.includes(maj3) && notes.includes(perf5)) matched.push(root + ' Major');
-            if (notes.includes(root) && notes.includes(min3) && notes.includes(perf5)) matched.push(root + 'm');
-        }}
-        guessEl.textContent = matched.length > 0 ? matched.join(', ') : (notes.length < 3 ? '3음 이상 선택 시 코드 판별' : notes[0] + ' 기반 커스텀 보이싱');
-    }}
-
-    function clearCustomNotes() {{
-        customSelections = {{}};
-        document.getElementById('clicked-note-readout').textContent = '커스텀 선택이 초기화되었습니다.';
-        analyzeCustomChord();
-        drawBoard();
-    }}
-
-    canvas.addEventListener('click', function(e) {{
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        const x = (e.clientX - rect.left) * scaleX;
-        const y = (e.clientY - rect.top) * scaleY;
-
-        const f = Math.floor((x - padLeft) / fretW);
-        const s = Math.round((y - padTop) / stringH);
-
-        if (f >= 0 && f <= numFrets && s >= 0 && s < numStrings) {{
-            const midi = openMidi[s] + f;
-            const nName = noteNames[midi % 12];
-            const octave = Math.floor(midi / 12) - 1;
-            playPluck(midi);
-
-            if (customSelections[s] === f) {{
-                delete customSelections[s];
-            }} else {{
-                customSelections[s] = f;
-            }}
-            document.getElementById('clicked-note-readout').textContent =
-                `클릭 위치: ${{stringNames[s]}} ${{f}}프렛 → 음이름: ${{nName}}${{octave}}`;
-            analyzeCustomChord();
-            drawBoard();
-        }}
-    }});
-
-    drawBoard();
-    </script>
-    """
-    components.html(html_code, height=345)
-
+    pcm = (np.clip(buffer, -1.0, 1.0) * 32767).astype(np.int16)
+    bio = io.BytesIO()
+    with wave.open(bio, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+    return bio.getvalue()
 
 # ==============================================================================
-# 6. Web Audio API 실시간 메트로놈 위젯
+# 6. 세션 상태 초기화
 # ==============================================================================
-def render_metronome_widget(default_bpm: int = 90):
-    metro_html = f"""
-    <div style="background:linear-gradient(135deg,#251912,#160F0B); border:1.5px solid #6B472E; border-radius:14px; padding:18px; color:#FFFDF9; font-family:'Noto Sans KR',sans-serif;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-            <div>
-                <div style="font-size:1.15rem; font-weight:900; color:#FCD34D;">⏱️ 스튜디오 정밀 메트로놈</div>
-                <div style="font-size:0.9rem; color:#EFE3D2; font-weight:600;">강박(1박)과 약박을 구분하여 정확한 리듬감을 훈련합니다.</div>
-            </div>
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <label style="font-size:0.9rem; font-weight:800; color:#FFFDF9;">BPM:
-                    <input id="metroBpm" type="number" min="40" max="220" value="{default_bpm}" style="width:72px; background:#120D0A; color:#FCD34D; border:1.5px solid #A3704B; border-radius:6px; padding:5px; font-weight:900; text-align:center;">
-                </label>
-                <label style="font-size:0.9rem; font-weight:800; color:#FFFDF9;">박자:
-                    <select id="metroBeats" style="background:#120D0A; color:#FFFDF9; border:1.5px solid #A3704B; border-radius:6px; padding:5px; font-weight:800;">
-                        <option value="4" selected>4/4 박자</option>
-                        <option value="3">3/4 박자</option>
-                        <option value="6">6/8 박자</option>
-                    </select>
-                </label>
-                <button id="metroToggleBtn" onclick="toggleMetronome()" style="background:#F59E0B; color:#120D09; border:1.5px solid #FFFBEB; border-radius:8px; padding:8px 18px; font-weight:900; cursor:pointer;">▶ 시작</button>
-            </div>
-        </div>
-        <div id="beatLights" style="display:flex; gap:12px; margin-top:14px; justify-content:center;"></div>
-    </div>
-
-    <script>
-    let isRunning = false;
-    let timerId = null;
-    let currentBeat = 0;
-    let audioCtx = null;
-
-    function renderLights() {{
-        const beats = parseInt(document.getElementById('metroBeats').value);
-        const container = document.getElementById('beatLights');
-        container.innerHTML = '';
-        for (let i = 0; i < beats; i++) {{
-            const dot = document.createElement('div');
-            dot.id = 'beat-dot-' + i;
-            dot.style.width = '38px';
-            dot.style.height = '38px';
-            dot.style.borderRadius = '50%';
-            dot.style.background = '#2D1F17';
-            dot.style.border = '2px solid #8A5B3B';
-            dot.style.display = 'flex';
-            dot.style.alignItems = 'center';
-            dot.style.justifyContent = 'center';
-            dot.style.fontWeight = '900';
-            dot.style.color = '#FFFDF9';
-            dot.textContent = (i + 1);
-            container.appendChild(dot);
-        }}
-    }}
-
-    function playClick(isAccent) {{
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(isAccent ? 1050 : 720, audioCtx.currentTime);
-        gain.gain.setValueAtTime(isAccent ? 0.35 : 0.2, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.08);
-    }}
-
-    function tick() {{
-        const beats = parseInt(document.getElementById('metroBeats').value);
-        for (let i = 0; i < beats; i++) {{
-            const el = document.getElementById('beat-dot-' + i);
-            if (el) {{
-                el.style.background = '#2D1F17';
-                el.style.color = '#FFFDF9';
-                el.style.transform = 'scale(1.0)';
-            }}
-        }}
-        const activeEl = document.getElementById('beat-dot-' + currentBeat);
-        if (activeEl) {{
-            activeEl.style.background = currentBeat === 0 ? '#FBBF24' : '#34D399';
-            activeEl.style.color = '#120D09';
-            activeEl.style.transform = 'scale(1.18)';
-        }}
-        playClick(currentBeat === 0);
-        currentBeat = (currentBeat + 1) % beats;
-    }}
-
-    function toggleMetronome() {{
-        const btn = document.getElementById('metroToggleBtn');
-        if (isRunning) {{
-            clearInterval(timerId);
-            isRunning = false;
-            btn.textContent = '▶ 시작';
-            btn.style.background = '#F59E0B';
-            btn.style.color = '#120D09';
-        }} else {{
-            renderLights();
-            currentBeat = 0;
-            const bpm = Math.max(40, Math.min(220, parseInt(document.getElementById('metroBpm').value) || 90));
-            const intervalMs = 60000 / bpm;
-            tick();
-            timerId = setInterval(tick, intervalMs);
-            isRunning = true;
-            btn.textContent = '⏹ 정지';
-            btn.style.background = '#EF4444';
-            btn.style.color = '#FFFFFF';
-        }}
-    }}
-
-    document.getElementById('metroBeats').addEventListener('change', renderLights);
-    renderLights();
-    </script>
-    """
-    components.html(metro_html, height=145)
-
-
-# ==============================================================================
-# 7. AI 영상 및 오디오 분석 엔진
-# ==============================================================================
-def build_chord_templates():
-    templates = {}
-    for root_idx, root_name in enumerate(NOTE_NAMES_SHARP):
-        vec_maj = np.zeros(12)
-        vec_maj[root_idx] = 1.0
-        vec_maj[(root_idx + 4) % 12] = 0.85
-        vec_maj[(root_idx + 7) % 12] = 0.85
-        templates[root_name] = vec_maj / np.linalg.norm(vec_maj)
-
-        vec_min = np.zeros(12)
-        vec_min[root_idx] = 1.0
-        vec_min[(root_idx + 3) % 12] = 0.85
-        vec_min[(root_idx + 7) % 12] = 0.85
-        templates[f"{root_name}m"] = vec_min / np.linalg.norm(vec_min)
-
-        vec_7 = np.zeros(12)
-        vec_7[root_idx] = 1.0
-        vec_7[(root_idx + 4) % 12] = 0.8
-        vec_7[(root_idx + 7) % 12] = 0.8
-        vec_7[(root_idx + 10) % 12] = 0.7
-        templates[f"{root_name}7"] = vec_7 / np.linalg.norm(vec_7)
-    return templates
-
-
-CHORD_TEMPLATES = build_chord_templates()
-
-
-def format_mmss(seconds: float) -> str:
-    sec = max(0, int(round(seconds)))
-    return f"{sec // 60:02d}:{sec % 60:02d}"
-
-
-def analyze_video_and_audio(video_bytes: bytes, file_ext: str, segment_sec: float = 2.0):
-    result = {
-        "duration": 0.0,
-        "fps": 0.0,
-        "resolution": "알 수 없음",
-        "bpm": 100,
-        "time_signature": "4/4",
-        "timeline": [],
-        "sampled_frames": [],
-        "vision_notes": [],
-        "chroma_summary": None,
-        "audio_analyzed": False,
-        "error": None,
+if "page" not in st.session_state:
+    st.session_state.page = "홈"
+if "selected_chord" not in st.session_state:
+    st.session_state.selected_chord = "C"
+if "recent_chords" not in st.session_state:
+    st.session_state.recent_chords = ["C", "G", "Am", "F"]
+if "fretboard_selected" not in st.session_state:
+    st.session_state.fretboard_selected = []  # [(string_idx, fret), ...]
+if "last_played_note" not in st.session_state:
+    st.session_state.last_played_note = None
+if "practice_running" not in st.session_state:
+    st.session_state.practice_running = False
+if "practice_start_time" not in st.session_state:
+    st.session_state.practice_start_time = None
+if "practice_step" not in st.session_state:
+    st.session_state.practice_step = 0
+if "quiz_state" not in st.session_state:
+    st.session_state.quiz_state = {
+        "difficulty": "초급",
+        "q_idx": 0,
+        "score": 0,
+        "total": 5,
+        "answered": False,
+        "user_choice": None,
+        "questions": []
     }
 
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{file_ext}") as tmp:
-            tmp.write(video_bytes)
-            tmp_path = tmp.name
-
-        cap = cv2.VideoCapture(tmp_path)
-        if not cap.isOpened():
-            raise RuntimeError("동영상 디코더를 열 수 없습니다. MP4(H.264) 형식으로 변환 후 다시 시도해 주세요.")
-
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-        duration = total_frames / fps if fps > 0 else 0.0
-
-        result["fps"] = round(fps, 2)
-        result["resolution"] = f"{width}x{height}"
-        result["duration"] = round(duration, 2)
-
-        sample_count = min(6, max(1, int(duration // 3) + 1))
-        sample_times = np.linspace(0.5, max(0.5, duration - 0.5), sample_count) if duration > 1 else [0.0]
-
-        hand_x_positions = []
-        neck_detected_count = 0
-
-        for t_sec in sample_times:
-            frame_idx = min(max(0, int(t_sec * fps)), max(0, total_frames - 1))
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-            ret, frame = cap.read()
-            if not ret or frame is None:
-                continue
-
-            scale = 480.0 / max(1, frame.shape[1])
-            small = cv2.resize(frame, (480, max(180, int(frame.shape[0] * scale))))
-            annotated = small.copy()
-
-            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-            edges = cv2.Canny(gray, 60, 160)
-            lines = cv2.HoughLinesP(edges, 1, np.pi / 180, threshold=70, minLineLength=90, maxLineGap=12)
-            if lines is not None and len(lines) >= 2:
-                neck_detected_count += 1
-                for line in lines[:5]:
-                    x1, y1, x2, y2 = line[0]
-                    cv2.line(annotated, (x1, y1), (x2, y2), (11, 158, 245), 2)
-
-            ycrcb = cv2.cvtColor(small, cv2.COLOR_BGR2YCrCb)
-            skin_mask = cv2.inRange(ycrcb, np.array([0, 133, 77]), np.array([255, 173, 127]))
-            skin_mask = cv2.GaussianBlur(skin_mask, (7, 7), 0)
-            contours, _ = cv2.findContours(skin_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            if contours:
-                largest = max(contours, key=cv2.contourArea)
-                if cv2.contourArea(largest) > 600:
-                    x, y, w_box, h_box = cv2.boundingRect(largest)
-                    cv2.rectangle(annotated, (x, y), (x + w_box, y + h_box), (129, 185, 16), 2)
-                    cv2.putText(
-                        annotated,
-                        "Fretting Hand ROI",
-                        (x, max(16, y - 6)),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.48,
-                        (129, 185, 16),
-                        1,
-                    )
-                    hand_x_positions.append(x / float(small.shape[1]))
-
-            rgb_frame = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-            result["sampled_frames"].append((format_mmss(t_sec), rgb_frame))
-
-        cap.release()
-
-        if neck_detected_count > 0:
-            result["vision_notes"].append(f"샘플 프레임 {len(result['sampled_frames'])}장 중 {neck_detected_count}장에서 기타 넥/현의 직선 구조가 탐지되었습니다.")
-        else:
-            result["vision_notes"].append("카메라 각도 또는 조명으로 인해 기타 넥 직선 구조가 명확히 검출되지 않았습니다 (오디오 크로마 분석 비중 상향).")
-
-        if hand_x_positions:
-            avg_x = float(np.mean(hand_x_positions))
-            pos_desc = "로우 프렛(개방 코드 영역)" if avg_x > 0.55 or avg_x < 0.45 else "미들 프렛(바레/하이 코드 영역)"
-            result["vision_notes"].append(f"운지 손 영역(ROI) 검출 결과: 주로 **{pos_desc}** 중심의 운지가 추정됩니다.")
-
-        if LIBROSA_AVAILABLE:
-            try:
-                y, sr = librosa.load(tmp_path, sr=22050, mono=True, duration=180.0)
-                if len(y) > sr * 0.5:
-                    result["audio_analyzed"] = True
-                    y_harmonic, _ = librosa.effects.hpss(y)
-
-                    tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
-                    bpm_val = float(tempo[0]) if isinstance(tempo, (list, np.ndarray)) else float(tempo)
-                    result["bpm"] = int(round(bpm_val)) if 45 <= bpm_val <= 210 else 100
-
-                    chroma = librosa.feature.chroma_cqt(y=y_harmonic, sr=sr, hop_length=512)
-                    result["chroma_summary"] = np.mean(chroma, axis=1)
-                    times = librosa.frames_to_time(np.arange(chroma.shape[1]), sr=sr, hop_length=512)
-
-                    total_dur = max(duration, float(times[-1]) if len(times) > 0 else 1.0)
-                    result["duration"] = round(total_dur, 2)
-
-                    timeline_rows = []
-                    cur_t = 0.0
-                    prev_chord = None
-                    while cur_t < total_dur - 0.3:
-                        end_t = min(total_dur, cur_t + segment_sec)
-                        idx_mask = (times >= cur_t) & (times < end_t)
-                        if np.any(idx_mask):
-                            seg_chroma = np.mean(chroma[:, idx_mask], axis=1)
-                            norm = np.linalg.norm(seg_chroma)
-                            if norm > 1e-6:
-                                seg_chroma = seg_chroma / norm
-                                scores = {c_name: float(np.dot(seg_chroma, tmpl)) for c_name, tmpl in CHORD_TEMPLATES.items()}
-                                sorted_scores = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-                                best_chord, best_score = sorted_scores[0]
-                                second_chord, second_score = sorted_scores[1]
-
-                                margin = best_score - second_score
-                                if best_score >= 0.84 and margin >= 0.035:
-                                    conf_label = "높음"
-                                elif best_score >= 0.76:
-                                    conf_label = "보통"
-                                else:
-                                    conf_label = "낮음(추정)"
-
-                                if prev_chord == best_chord and timeline_rows:
-                                    timeline_rows[-1]["종료(초)"] = round(end_t, 1)
-                                else:
-                                    timeline_rows.append(
-                                        {
-                                            "시작(초)": round(cur_t, 1),
-                                            "종료(초)": round(end_t, 1),
-                                            "시간": format_mmss(cur_t),
-                                            "추정 코드": best_chord,
-                                            "보조 후보": second_chord,
-                                            "신뢰도": conf_label,
-                                            "유사도 점수": round(best_score, 3),
-                                            "구간 특징": "메인 코드 유지" if conf_label == "높음" else "전환/패싱 음 포함 추정",
-                                        }
-                                    )
-                                    prev_chord = best_chord
-                        cur_t += segment_sec
-
-                    result["timeline"] = timeline_rows
-            except Exception as audio_err:
-                result["vision_notes"].append(f"오디오 트랙 직접 추출 제한({audio_err}): 영상 기반 구조 분석 결과만 표시합니다.")
-
-    except Exception as e:
-        result["error"] = str(e)
-    finally:
-        if tmp_path and os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except Exception:
-                pass
-
-    return result
-
+def navigate_to(page_name, chord_name=None):
+    st.session_state.page = page_name
+    if chord_name and chord_name in CHORD_DB:
+        st.session_state.selected_chord = chord_name
+        if chord_name in st.session_state.recent_chords:
+            st.session_state.recent_chords.remove(chord_name)
+        st.session_state.recent_chords.insert(0, chord_name)
+        st.session_state.recent_chords = st.session_state.recent_chords[:6]
 
 # ==============================================================================
-# 8. 유튜브 학습 정보 및 자막 기반 코드 추출기
+# 7. 사이드바 내비게이션
 # ==============================================================================
-def extract_youtube_id(url: str) -> str:
-    patterns = [
-        r"(?:v=|\/)([0-9A-Za-z_-]{11}).*",
-        r"youtu\.be\/([0-9A-Za-z_-]{11})",
-    ]
-    for p in patterns:
-        m = re.search(p, url.strip())
-        if m:
-            return m.group(1)
-    return ""
+MENU_ITEMS = [
+    ("홈", "🏠 홈 매거진"),
+    ("기타 코드 도감", "📖 기타 코드 도감"),
+    ("기타 지판 학습", "🎸 기타 지판 학습"),
+    ("코드 연습실", "🎯 코드 연습실"),
+    ("코드 퀴즈", "🧩 코드 퀴즈"),
+    ("나만의 노래", "🎵 나만의 노래"),
+    ("나의 연습 기록", "📊 나의 연습 기록")
+]
 
-
-def fetch_youtube_study_info(url: str):
-    vid = extract_youtube_id(url)
-    if not vid:
-        return {"error": "올바른 유튜브 URL 형식이 아닙니다. (예: https://www.youtube.com/watch?v=...)"}
-
-    info = {"video_id": vid, "title": "제목 정보 없음", "author": "채널 정보 없음", "chords_timeline": [], "transcript_preview": "", "error": None}
-
-    try:
-        oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={vid}&format=json"
-        req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=6) as resp:
-            meta = json.loads(resp.read().decode("utf-8"))
-            info["title"] = meta.get("title", info["title"])
-            info["author"] = meta.get("author_name", info["author"])
-    except Exception:
-        pass
-
-    if YT_TRANSCRIPT_AVAILABLE:
-        try:
-            transcript_list = YouTubeTranscriptApi.get_transcript(vid, languages=["ko", "en", "ja"])
-            chord_pattern = re.compile(r"\b([A-G](?:#|b)?(?:m|maj7|m7|7|sus2|sus4|add9)?)\b")
-            preview_lines = []
-            for entry in transcript_list:
-                txt = entry.get("text", "")
-                start_sec = float(entry.get("start", 0.0))
-                preview_lines.append(f"[{format_mmss(start_sec)}] {txt}")
-                found_chords = chord_pattern.findall(txt)
-                valid_found = [c for c in found_chords if c in CHORD_DB]
-                if valid_found:
-                    info["chords_timeline"].append(
-                        {
-                            "시작(초)": round(start_sec, 1),
-                            "시간": format_mmss(start_sec),
-                            "추정 코드": valid_found[0],
-                            "신뢰도": "높음(자막 표기)",
-                            "자막 원문": txt,
-                        }
-                    )
-            info["transcript_preview"] = "\n".join(preview_lines[:35])
-        except Exception:
-            info["transcript_preview"] = "이 영상은 공개 자막이 비활성화되어 있거나 자동 추출이 제한되어 있습니다. 영상을 직접 내려받아 [AI 영상 분석] 탭에 업로드하시면 오디오·프레임 정밀 분석이 가능합니다."
-    else:
-        info["transcript_preview"] = "youtube-transcript-api 패키지가 로드되지 않아 자막 추출을 건너뛰었습니다."
-
-    return info
-
-
-# ==============================================================================
-# 9. 타브 악보 생성기
-# ==============================================================================
-def generate_ascii_tab(chord_sequence: list, pattern_style: str = "기본 8비트 스트로크") -> str:
-    if not chord_sequence:
-        chord_sequence = ["C", "G", "Am", "F"]
-
-    lines = ["e|", "B|", "G|", "D|", "A|", "E|"]
-    header = "  "
-
-    for ch in chord_sequence:
-        data = CHORD_DB.get(ch, CHORD_DB["C"])
-        rev_frets = list(reversed(data["frets"]))
-        f_strs = ["x" if f == -1 else str(f) for f in rev_frets]
-
-        header += f"{ch:<14}"
-        if pattern_style == "기본 8비트 스트로크":
-            for i in range(6):
-                v = f_strs[i].ljust(2, "-")
-                lines[i] += f"-{v}--{v}--{v}--{v}-|"
-        elif pattern_style == "감성 아르페지오 (P-i-m-a)":
-            bass_idx = 5 if rev_frets[5] != -1 else (4 if rev_frets[4] != -1 else 3)
-            for i in range(6):
-                step1 = f_strs[i].ljust(2, "-") if i == bass_idx else "--"
-                step2 = f_strs[i].ljust(2, "-") if i == 2 else "--"
-                step3 = f_strs[i].ljust(2, "-") if i == 1 else "--"
-                step4 = f_strs[i].ljust(2, "-") if i == 0 else "--"
-                lines[i] += f"-{step1}-{step2}-{step3}-{step4}-|"
-        else:
-            for i in range(6):
-                v = f_strs[i].ljust(2, "-") if i >= 3 else "--"
-                lines[i] += f"-{v}-x--{v}-x--|"
-
-    return header + "\n" + "\n".join(lines)
-
-
-# ==============================================================================
-# 10. 세션 상태 초기화
-# ==============================================================================
-if "analysis_result" not in st.session_state:
-    st.session_state["analysis_result"] = None
-if "video_bytes" not in st.session_state:
-    st.session_state["video_bytes"] = None
-if "video_name" not in st.session_state:
-    st.session_state["video_name"] = ""
-if "video_seek_sec" not in st.session_state:
-    st.session_state["video_seek_sec"] = 0
-if "selected_dict_chord" not in st.session_state:
-    st.session_state["selected_dict_chord"] = "C"
-if "practice_step_idx" not in st.session_state:
-    st.session_state["practice_step_idx"] = 0
-if "api_keys" not in st.session_state:
-    st.session_state["api_keys"] = {"openai": "", "gemini": ""}
-
-# ==============================================================================
-# 11. 왼쪽 사이드바 메뉴 구성
-# ==============================================================================
 with st.sidebar:
-    st.markdown(
-        """
-        <div style="text-align:center; padding:12px 6px 18px 6px;">
-            <div style="font-size:2.1rem;">🎸</div>
-            <div style="font-size:1.4rem; font-weight:900; color:#FCD34D; letter-spacing:1px;">GUITAR LAB</div>
-            <div style="font-size:0.88rem; color:#EFE3D2; font-weight:700;">AI 기타 학습 스튜디오</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown(f"<div style='text-align:center; padding-top:8px;'>{SVG_HEADSTOCK_DECO}</div>", unsafe_allow_html=True)
+    st.markdown("<h2 style='text-align:center; margin-top:0;'>GUITAR LAB</h2>", unsafe_allow_html=True)
+    st.markdown("<p style='text-align:center; color:#6E5849; font-size:0.85rem; margin-bottom:20px;'>Vintage Acoustic Chord Studio</p>", unsafe_allow_html=True)
 
-    menu = st.radio(
-        "스튜디오 메뉴",
-        [
-            "① 홈",
-            "② AI 영상 분석",
-            "③ 기타 코드 사전",
-            "④ 코드 연습실",
-            "⑤ 타브 악보",
-            "⑥ 나만의 노래 연습",
-            "⑦ 학습 기록 및 통계",
-            "⑧ 설정",
-        ],
-        label_visibility="collapsed",
-    )
+    for key, label in MENU_ITEMS:
+        btn_type = "primary" if st.session_state.page == key else "secondary"
+        if st.button(label, key=f"nav_{key}", use_container_width=True, type=btn_type):
+            navigate_to(key)
+            st.rerun()
 
     st.markdown("---")
-    df_logs_side = fetch_practice_df()
-    total_mins = int(df_logs_side["minutes"].sum()) if not df_logs_side.empty else 0
-    practiced_chords_cnt = int(df_logs_side["chord_name"].nunique()) if not df_logs_side.empty else 0
-    st.markdown(
-        f"""
-        <div class="studio-card" style="padding:14px;">
-            <div style="font-size:0.9rem; color:#FCD34D; font-weight:800; margin-bottom:6px;">📊 나의 스튜디오 요약</div>
-            <div style="font-size:0.98rem; font-weight:800; color:#FFFDF9;">누적 연습: <span style="color:#FCD34D; font-weight:900;">{total_mins}분</span></div>
-            <div style="font-size:0.98rem; font-weight:800; color:#FFFDF9;">학습 코드: <span style="color:#34D399; font-weight:900;">{practiced_chords_cnt}종</span></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    favs = get_favorites()
+    diffs = get_difficult_chords()
+    st.markdown(f"**⭐ 즐겨찾기 코드:** `{len(favs)}개`")
+    st.markdown(f"**🔥 나만의 어려운 코드:** `{len(diffs)}개`")
 
 # ==============================================================================
-# 12. 메뉴별 화면 구현
+# 8. 페이지 1: 홈 화면
 # ==============================================================================
-
-if menu == "① 홈":
-    st.markdown(
-        """
-        <div class="studio-hero">
-            <span class="studio-badge">AI GUITAR LEARNING STUDIO</span>
-            <h1 style="margin:4px 0 10px 0; font-size:2.1rem; font-weight:900;">GUITAR LAB – AI 기타 학습 플랫폼</h1>
-            <p style="font-size:1.05rem; font-weight:700; margin-bottom:0;">
-                기타 연주 영상을 업로드하면 AI가 오디오 주파수와 지판 운지 화면을 함께 분석해 <b>실시간 코드 진행, 시간대별 코드 다이어그램, 타브 악보, 맞춤형 연습 가이드</b>까지 한 번에 제공합니다.
+def render_home_page():
+    st.markdown(f"""
+    <div class="hero-banner">
+        <div>
+            <div class="hero-subtitle">ISSUE NO. 01 • ACOUSTIC & CHORD ARCHIVE</div>
+            <h1 class="hero-main-title">GUITAR LAB</h1>
+            <p class="hero-tagline">Find Your Sound, Learn Your Chords.</p>
+            <p style="color:#4A3222; font-size:0.95rem; margin-top:12px; max-width:540px;">
+                코드 다이어그램부터 12프렛 지판 사운드, 리듬 트레이닝과 퀴즈까지—
+                기타를 처음 잡는 연주자를 위한 아날로그 감성 코드 학습 스튜디오입니다.
             </p>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("수록 기타 코드", f"{len(CHORD_DB)}개", "메이저·마이너·7th·sus")
-    c2.metric("누적 연습 시간", f"{total_mins}분", "SQLite 영구 저장")
-    c3.metric("분석 지원 포맷", "MP4 / MOV", "오디오+프레임 동시 분석")
-    c4.metric("API 키 없이 실행", "100% 지원", "로컬 DSP/CV 엔진 내장")
-
-    st.markdown("### 🚀 핵심 스튜디오 워크플로우")
-    col_a, col_b, col_c = st.columns(3)
-    with col_a:
-        st.markdown(
-            """
-            <div class="studio-card">
-                <h4>1. 영상 업로드 & 코드 동기화</h4>
-                <p style="font-size:0.95rem; font-weight:700;">
-                    연주 영상을 올리면 시간대별 추정 코드와 신뢰도를 표로 정리하고, 영상 재생 시점에 맞춰 하단 코드 다이어그램이 자동으로 연동됩니다.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with col_b:
-        st.markdown(
-            """
-            <div class="studio-card">
-                <h4>2. 로즈우드 지판 & 운지 시각화</h4>
-                <p style="font-size:0.95rem; font-weight:700;">
-                    1~4번 손가락 번호를 색상으로 구분한 직관적인 코드 다이어그램과 12프렛 인터랙티브 지판으로 음계와 커스텀 보이싱을 익힙니다.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with col_c:
-        st.markdown(
-            """
-            <div class="studio-card">
-                <h4>3. 메트로놈 전환 연습 & 타브 악보</h4>
-                <p style="font-size:0.95rem; font-weight:700;">
-                    분석된 코드 진행을 바탕으로 6줄 타브 악보를 즉시 생성하고, 정밀 메트로놈과 함께 코드 전환 속도를 단계별로 끌어올립니다.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.markdown("### 🎸 오늘의 추천 입문 코드 4선 (C - G - F - Am)")
-    demo_cols = st.columns(4)
-    for idx, ch_name in enumerate(["C", "G", "F", "Am"]):
-        with demo_cols[idx]:
-            st.markdown(
-                f'<div class="studio-card" style="text-align:center; padding:12px;">{render_chord_diagram_svg(ch_name, 200, 255)}</div>',
-                unsafe_allow_html=True,
-            )
-
-elif menu == "② AI 영상 분석":
-    st.markdown("## 🎬 AI 기타 연주 영상 & 오디오 분석")
-    st.caption("연주 영상(MP4, MOV)을 업로드하면 오디오 크로마그램(화성 주파수)과 영상 프레임(넥·운지 손 영역)을 결합해 코드 진행과 시간대를 추정합니다.")
-
-    tab_upload, tab_yt = st.tabs(["📁 동영상 파일 업로드 분석 (권장)", "📺 유튜브 강의/연주 학습 정보 조회"])
-
-    with tab_upload:
-        col_up1, col_up2 = st.columns([2, 1])
-        with col_up1:
-            uploaded_file = st.file_uploader(
-                "기타 연주 영상 업로드 (최대 150MB 권장, MP4 / MOV / AVI)",
-                type=["mp4", "mov", "avi", "mkv"],
-                key="video_uploader",
-            )
-        with col_up2:
-            seg_sec = st.slider("코드 분석 시간 단위 (초)", min_value=1.0, max_value=4.0, value=2.0, step=0.5)
-            max_mb_limit = 150
-
-        if uploaded_file is not None:
-            file_size_mb = uploaded_file.size / (1024 * 1024)
-            if file_size_mb > max_mb_limit:
-                st.error(f"⚠️ 업로드 파일 크기({file_size_mb:.1f}MB)가 메모리 안전 한도({max_mb_limit}MB)를 초과했습니다. 3분 이내로 트리밍한 영상을 업로드해 주세요.")
-            else:
-                if st.session_state["video_name"] != uploaded_file.name:
-                    st.session_state["video_bytes"] = uploaded_file.getvalue()
-                    st.session_state["video_name"] = uploaded_file.name
-                    st.session_state["analysis_result"] = None
-                    st.session_state["video_seek_sec"] = 0
-
-                btn_c1, btn_c2 = st.columns([1, 1])
-                with btn_c1:
-                    run_btn = st.button("🔍 AI 영상·오디오 통합 분석 시작", use_container_width=True)
-                with btn_c2:
-                    if st.button("🔄 분석 결과 초기화", use_container_width=True):
-                        st.session_state["analysis_result"] = None
-                        st.session_state["video_seek_sec"] = 0
-                        st.rerun()
-
-                if run_btn:
-                    with st.spinner("영상 프레임 추출, 넥/운지 영역 탐지 및 오디오 주파수 화성 분석 중..."):
-                        ext = uploaded_file.name.split(".")[-1].lower()
-                        res = analyze_video_and_audio(st.session_state["video_bytes"], ext, segment_sec=seg_sec)
-                        st.session_state["analysis_result"] = res
-                        if not res.get("error"):
-                            log_practice(3, "영상분석", "AI 영상 분석", "보통")
-
-        res = st.session_state.get("analysis_result")
-        if st.session_state.get("video_bytes") is not None:
-            st.markdown("---")
-            v_col, sync_col = st.columns([1.25, 1])
-
-            with v_col:
-                st.markdown("#### 🎥 연주 영상 플레이어 (구간 동기화)")
-                st.video(st.session_state["video_bytes"], start_time=int(st.session_state["video_seek_sec"]))
-                if res and not res.get("error"):
-                    m1, m2, m3 = st.columns(3)
-                    m1.metric("영상 길이", format_mmss(res["duration"]))
-                    m2.metric("추정 BPM", f"{res['bpm']} BPM")
-                    m3.metric("추정 박자", res["time_signature"])
-
-            with sync_col:
-                st.markdown("#### 🎸 현재 구간 코드 및 운지 다이어그램")
-                if res and res.get("timeline"):
-                    timeline_list = res["timeline"]
-                    cur_seek = st.session_state["video_seek_sec"]
-                    active_idx = 0
-                    for idx, item in enumerate(timeline_list):
-                        if item["시작(초)"] <= cur_seek <= item["종료(초)"] + 0.5:
-                            active_idx = idx
-                            break
-
-                    active_item = timeline_list[active_idx]
-                    active_chord = active_item["추정 코드"]
-
-                    d_col1, d_col2 = st.columns([1, 1.1])
-                    with d_col1:
-                        st.markdown(render_chord_diagram_svg(active_chord, 210, 265), unsafe_allow_html=True)
-                    with d_col2:
-                        c_meta = CHORD_DB.get(active_chord, {})
-                        st.markdown(
-                            f"""
-                            <div class="studio-card">
-                                <div class="studio-badge">재생 구간 {active_item['시간']}</div>
-                                <h3 style="margin:4px 0;">{active_chord}</h3>
-                                <p style="font-size:0.92rem; margin-bottom:6px;"><b>신뢰도:</b> {active_item['신뢰도']} (보조 후보: {active_item['보조 후보']})</p>
-                                <p style="font-size:0.92rem; margin-bottom:6px;"><b>구성음:</b> <span style="color:#34D399; font-weight:800;">{', '.join(c_meta.get('notes', ['추정 음정']))}</span></p>
-                                <p style="font-size:0.88rem; color:#EFE3D2;">{c_meta.get('tips', '영상의 왼손 운지 위치와 오디오 화성 에너지를 결합해 추정한 코드입니다.')}</p>
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-                else:
-                    st.info("상단의 **[🔍 AI 영상·오디오 통합 분석 시작]** 버튼을 누르면 시간대별 코드와 다이어그램이 연동됩니다.")
-
-        if res:
-            if res.get("error"):
-                st.error(f"분석 중 오류가 발생했습니다: {res['error']}")
-                st.info("💡 해결 방법: 코덱 호환성을 위해 표준 H.264 MP4 형식으로 인코딩된 짧은 연주 영상을 사용해 보세요.")
-            else:
-                st.markdown("### ⏱️ 시간대별 코드 진행 타임라인 (클릭 시 해당 영상 구간으로 이동)")
-                if res["timeline"]:
-                    btn_cols = st.columns(min(6, len(res["timeline"])))
-                    for idx, item in enumerate(res["timeline"]):
-                        col_target = btn_cols[idx % len(btn_cols)]
-                        is_curr = abs(st.session_state["video_seek_sec"] - item["시작(초)"]) < 0.8
-                        btn_label = f"{'▶ ' if is_curr else ''}{item['시간']} | {item['추정 코드']}"
-                        if col_target.button(btn_label, key=f"jump_btn_{idx}", use_container_width=True):
-                            st.session_state["video_seek_sec"] = int(item["시작(초)"])
-                            st.rerun()
-
-                    st.markdown("#### 📋 코드 분석 결과 표 (직접 수정 및 CSV 다운로드 가능)")
-                    df_res = pd.DataFrame(res["timeline"])
-                    edited_df = st.data_editor(
-                        df_res[["시간", "추정 코드", "보조 후보", "신뢰도", "구간 특징"]],
-                        use_container_width=True,
-                        num_rows="dynamic",
-                        key="chord_table_editor",
-                    )
-
-                    exp_c1, exp_c2, exp_c3 = st.columns(3)
-                    with exp_c1:
-                        csv_data = edited_df.to_csv(index=False).encode("utf-8-sig")
-                        st.download_button(
-                            "📥 분석 결과 CSV 다운로드",
-                            data=csv_data,
-                            file_name=f"guitar_lab_analysis_{datetime.now().strftime('%Y%m%d_%H%M')}.csv",
-                            mime="text/csv",
-                            use_container_width=True,
-                        )
-                    with exp_c2:
-                        prog_str = " → ".join(edited_df["추정 코드"].dropna().tolist())
-                        st.code(prog_str, language=None)
-                    with exp_c3:
-                        if st.button("💾 수정된 코드 진행을 내 노래로 저장", use_container_width=True):
-                            raw_prog = " - ".join(edited_df["추정 코드"].dropna().tolist()[:12])
-                            add_user_song(
-                                title=f"영상 분석곡 ({st.session_state['video_name'][:18]})",
-                                artist="AI 분석 추출",
-                                progression=raw_prog,
-                                bpm=res["bpm"],
-                                difficulty="초중급",
-                            )
-                            st.success("⑥ 나만의 노래 연습 목록에 저장되었습니다!")
-
-                with st.expander("🔬 영상 프레임 넥/운지 ROI 검출 결과 및 초보자 연습 가이드 보기", expanded=True):
-                    for note in res["vision_notes"]:
-                        st.markdown(f"- **{note}**")
-                    if res["sampled_frames"]:
-                        f_cols = st.columns(min(3, len(res["sampled_frames"])))
-                        for i, (t_str, rgb_img) in enumerate(res["sampled_frames"]):
-                            f_cols[i % len(f_cols)].image(rgb_img, caption=f"샘플 프레임 {t_str} (주황: 넥/줄 직선, 초록: 운지 손 영역)", use_container_width=True)
-
-                    if res["timeline"]:
-                        unique_chords = list(dict.fromkeys([r["추정 코드"] for r in res["timeline"]]))
-                        st.markdown("#### 🎓 초보자를 위한 단계별 연습 가이드")
-                        st.markdown(
-                            f"""
-                            1. **등장 코드 익히기**: 이 영상에는 총 **{len(unique_chords)}개**의 주요 코드(`{', '.join(unique_chords)}`)가 사용되었습니다. 먼저 ③ 기타 코드 사전에서 각 코드의 개방현·뮤트 줄을 확인하세요.
-                            2. **느린 템포 전환 연습**: 원곡 추정 속도는 **{res['bpm']} BPM**입니다. ④ 코드 연습실에서 **60~70 BPM**으로 낮춰 코드 간 손가락 이동 동선을 먼저 익히세요.
-                            3. **바레 코드 대체 전략**: 만약 `F`, `Bm`, `F#m` 등이 포함되어 어렵다면 `Fmaj7`, `Bm7` 등 약식 코드로 먼저 리듬을 완성한 뒤 정식 운지로 넘어가세요.
-                            """
-                        )
-
-    with tab_yt:
-        st.markdown("#### 📺 유튜브 강의·연주 영상 학습 정보 & 자막 코드 추출")
-        st.info("유튜브 서비스 약관 및 저작권 정책을 준수하여, 공개된 메타데이터와 자막(CC)에 포함된 코드·타임스탬프 정보만 안전하게 정리합니다.")
-        yt_url = st.text_input("유튜브 영상 URL 입력", placeholder="https://www.youtube.com/watch?v=...")
-        if st.button("🔎 유튜브 학습 정보 불러오기"):
-            if not yt_url.strip():
-                st.warning("유튜브 URL을 입력해 주세요.")
-            else:
-                with st.spinner("공개 메타데이터 및 자막 타임스탬프 조회 중..."):
-                    yt_data = fetch_youtube_study_info(yt_url)
-                    if yt_data.get("error"):
-                        st.error(yt_data["error"])
-                    else:
-                        st.markdown(
-                            f"""
-                            <div class="studio-card">
-                                <div class="studio-badge">YOUTUBE STUDY DATA</div>
-                                <h4 style="margin:4px 0;">{yt_data['title']}</h4>
-                                <p style="font-size:0.95rem; font-weight:700;">채널: {yt_data['author']} | Video ID: {yt_data['video_id']}</p>
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-                        if yt_data["chords_timeline"]:
-                            st.success(f"자막에서 총 {len(yt_data['chords_timeline'])}개의 코드 타임스탬프를 추출했습니다!")
-                            st.dataframe(pd.DataFrame(yt_data["chords_timeline"]), use_container_width=True)
-                        else:
-                            st.warning("자막 텍스트에서 직접적인 코드 기호를 찾지 못했습니다.")
-                        with st.expander("📝 추출된 자막 원문 미리보기"):
-                            st.text(yt_data["transcript_preview"])
-
-elif menu == "③ 기타 코드 사전":
-    st.markdown("## 📖 기타 코드 사전 & 인터랙티브 12프렛 지판")
-
-    f_col1, f_col2, f_col3 = st.columns([1.5, 1, 1])
-    with f_col1:
-        search_q = st.text_input("코드 검색 (예: C, Am, maj7, sus4, F#, Bb)", "")
-    with f_col2:
-        diff_filter = st.selectbox("난이도 필터", ["전체", "초급", "초중급", "중급"])
-    with f_col3:
-        show_all_scale = st.checkbox("지판 위 전체 음계 표시", value=True)
-
-    filtered_chords = []
-    for cname, cinfo in CHORD_DB.items():
-        if diff_filter != "전체" and cinfo["difficulty"] != diff_filter:
-            continue
-        if search_q.strip() and search_q.strip().lower() not in cname.lower() and search_q.strip().lower() not in cinfo["full_name"].lower():
-            continue
-        filtered_chords.append(cname)
-
-    if not filtered_chords:
-        st.warning("조건에 일치하는 코드가 없습니다. 검색어나 난이도 필터를 초기화해 주세요.")
-        filtered_chords = list(CHORD_DB.keys())
-
-    if st.session_state["selected_dict_chord"] not in filtered_chords:
-        st.session_state["selected_dict_chord"] = filtered_chords[0]
-
-    selected_chord = st.selectbox(
-        "학습할 코드를 선택하세요",
-        filtered_chords,
-        index=filtered_chords.index(st.session_state["selected_dict_chord"]),
-    )
-    st.session_state["selected_dict_chord"] = selected_chord
-    c_data = CHORD_DB[selected_chord]
-
-    left_diag, right_info = st.columns([1, 1.8])
-    with left_diag:
-        st.markdown(
-            f'<div class="studio-card" style="text-align:center;">{render_chord_diagram_svg(selected_chord, 250, 310)}</div>',
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            """
-            <div style="display:flex; justify-content:space-around; font-size:0.88rem; font-weight:800; color:#FFFDF9; background:#1E1510; padding:9px; border-radius:10px; border:1.5px solid #6B472E;">
-                <span>🟡 <b>1번</b>: 검지</span>
-                <span>🟢 <b>2번</b>: 중지</span>
-                <span>🔵 <b>3번</b>: 약지</span>
-                <span>🩷 <b>4번</b>: 새끼</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    with right_info:
-        string_rows = []
-        for idx in range(6):
-            fr = c_data["frets"][idx]
-            fg = c_data["fingers"][idx]
-            if fr == -1:
-                status = "뮤트 (X - 연주 안 함)"
-                note_out = "-"
-            elif fr == 0:
-                status = "개방현 (0 - 누르지 않고 연주)"
-                note_out = get_note_at(idx, 0)
-            else:
-                finger_map = {1: "1번(검지)", 2: "2번(중지)", 3: "3번(약지)", 4: "4번(새끼)"}
-                status = f"{fr}프렛 누름 ({finger_map.get(fg, '운지')})"
-                note_out = get_note_at(idx, fr)
-            string_rows.append({"기타 줄": STRING_LABELS[idx], "연주/운지 상태": status, "소리 나는 음": note_out})
-
-        st.markdown(
-            f"""
-            <div class="studio-card">
-                <span class="studio-badge">난이도: {c_data['difficulty']}</span>
-                <h2 style="margin:4px 0 10px 0;">{c_data['full_name']}</h2>
-                <p style="font-size:1.02rem;"><b>🎵 구성음 (Triad/7th):</b> <span style="color:#34D399; font-weight:900;">{' - '.join(c_data['notes'])}</span></p>
-                <p style="font-size:1.02rem;"><b>🔄 비슷한 대체 코드:</b> <span style="color:#FCD34D; font-weight:800;">{', '.join(c_data['alternatives'])}</span></p>
-                <div style="background:#140E0B; border-left:4px solid #FBBF24; padding:12px 15px; border-radius:6px; margin-top:10px; font-weight:700;">
-                    <b style="color:#FCD34D;">💡 연습할 때 주의할 점:</b><br>{c_data['tips']}
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.dataframe(pd.DataFrame(string_rows), use_container_width=True, hide_index=True)
-
-        if st.button(f"✅ '{selected_chord}' 코드 5분 연습 완료 기록하기"):
-            log_practice(5, selected_chord, "코드 사전 학습", "보통")
-            st.success(f"{selected_chord} 코드 학습 기록이 저장되었습니다!")
-
-    st.markdown("---")
-    st.markdown("### 🎸 인터랙티브 12프렛 기타 지판 (클릭하여 음 들어보기 & 커스텀 코드 조합)")
-    render_interactive_fretboard_html(selected_chord, show_all_notes=show_all_scale)
-
-elif menu == "④ 코드 연습실":
-    st.markdown("## 🎯 단계별 코드 연습실 & 메트로놈")
-
-    render_metronome_widget(default_bpm=85)
-    st.markdown("---")
-
-    mode_tab1, mode_tab2 = st.tabs(["🔄 코드 전환 집중 연습 (Chord Transition)", "🧩 초보자 약점 코드 집중 훈련"])
-
-    with mode_tab1:
-        p_col1, p_col2, p_col3 = st.columns([2, 1, 1])
-        with p_col1:
-            preset_choice = st.selectbox(
-                "추천 코드 진행 선택",
-                [
-                    "C → G → Am → F (발라드/팝 왕도 진행)",
-                    "G → Em → C → D (스탠다드 록/포크 진행)",
-                    "Am → F → C → G (감성 마이너 진행)",
-                    "C → Am7 → Dm7 → G7 (재즈/어쿠스틱 턴어라운드)",
-                    "직접 입력",
-                ],
-            )
-            if preset_choice == "직접 입력":
-                custom_seq = st.text_input("코드 진행 입력 (쉼표 또는 화살표 구분)", "C, G, Am, F")
-                seq_list = [x.strip() for x in re.split(r"[,→\-]+", custom_seq) if x.strip() in CHORD_DB]
-            else:
-                raw_part = preset_choice.split("(")[0].strip()
-                seq_list = [x.strip() for x in raw_part.split("→") if x.strip() in CHORD_DB]
-
-        with p_col2:
-            hold_sec = st.number_input("코드 유지 시간(초)", min_value=1, max_value=16, value=4)
-        with p_col3:
-            trans_sec = st.number_input("전환 준비 시간(초)", min_value=0, max_value=8, value=1)
-
-        if not seq_list:
-            seq_list = ["C", "G", "Am", "F"]
-
-        cur_idx = st.session_state["practice_step_idx"] % len(seq_list)
-        next_idx = (cur_idx + 1) % len(seq_list)
-        curr_ch = seq_list[cur_idx]
-        next_ch = seq_list[next_idx]
-
-        step_cols = st.columns(len(seq_list))
-        for i, ch in enumerate(seq_list):
-            if i == cur_idx:
-                step_cols[i].markdown(
-                    f'<div class="chord-pill active" style="width:100%;"><span class="time-tag">현재 코드 ({hold_sec}초)</span><span class="chord-name">{ch}</span></div>',
-                    unsafe_allow_html=True,
-                )
-            else:
-                step_cols[i].markdown(
-                    f'<div class="chord-pill" style="width:100%;"><span class="time-tag">대기 {i+1}</span><span class="chord-name">{ch}</span></div>',
-                    unsafe_allow_html=True,
-                )
-
-        st.markdown("<br>", unsafe_allow_html=True)
-        vis_c1, vis_c2, vis_c3 = st.columns([1, 0.6, 1])
-        with vis_c1:
-            st.markdown(f"<h4 style='text-align:center; color:#FCD34D; font-weight:900;'>현재 연주: {curr_ch}</h4>", unsafe_allow_html=True)
-            st.markdown(f'<div class="studio-card" style="text-align:center;">{render_chord_diagram_svg(curr_ch, 230, 285)}</div>', unsafe_allow_html=True)
-        with vis_c2:
-            st.markdown(
-                f"""
-                <div style="text-align:center; padding-top:85px; font-weight:800; color:#FFFDF9;">
-                    <div style="font-size:2.4rem; color:#FBBF24;">➔</div>
-                    <div style="font-size:0.95rem;">전환 여유: <b style="color:#FCD34D;">{trans_sec}초</b></div>
-                    <div style="font-size:0.88rem; color:#34D399; margin-top:8px;">다음 코드 미리 보기</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if st.button("⏭ 다음 코드로 이동", use_container_width=True):
-                st.session_state["practice_step_idx"] += 1
-                st.rerun()
-            if st.button("💾 10분 연습 완료 기록", use_container_width=True):
-                for c_item in set(seq_list):
-                    log_practice(max(2, 10 // len(set(seq_list))), c_item, "코드 전환 연습", "보통")
-                st.success("코드 전환 연습 시간이 학습 통계에 저장되었습니다!")
-        with vis_c3:
-            st.markdown(f"<h4 style='text-align:center; color:#34D399; font-weight:900;'>다음 코드: {next_ch}</h4>", unsafe_allow_html=True)
-            st.markdown(f'<div class="studio-card" style="text-align:center;">{render_chord_diagram_svg(next_ch, 230, 285)}</div>', unsafe_allow_html=True)
-
-    with mode_tab2:
-        st.markdown("#### 💪 초보자가 가장 어려워하는 핵심 코드 마스터")
-        hard_chords = ["F", "Bm", "B", "F#m", "C7", "Bb"]
-        sel_hard = st.radio("집중 훈련 코드 선택", hard_chords, horizontal=True)
-        h_info = CHORD_DB[sel_hard]
-        hc1, hc2 = st.columns([1, 1.6])
-        with hc1:
-            st.markdown(f'<div class="studio-card" style="text-align:center;">{render_chord_diagram_svg(sel_hard, 235, 290)}</div>', unsafe_allow_html=True)
-        with hc2:
-            st.markdown(
-                f"""
-                <div class="studio-card">
-                    <h3>{h_info['full_name']} 집중 공략</h3>
-                    <p><b>구성음:</b> <span style="color:#34D399; font-weight:800;">{' - '.join(h_info['notes'])}</span></p>
-                    <p><b>대체 가능한 쉬운 코드:</b> <span style="color:#FCD34D; font-weight:800;">{', '.join(h_info['alternatives'])}</span></p>
-                    <p><b>교정 포인트:</b> {h_info['tips']}</p>
-                    <hr style="border-color:#6B472E;">
-                    <p style="font-size:0.95rem; color:#6EE7B7; font-weight:800;">✔️ 3단계 연습법: ① 6번줄부터 1번줄까지 한 줄씩 뜯어 버징(찌직거리는 소리) 확인 → ② 손을 뗐다가 3초 내로 다시 잡기 10회 반복 → ③ 개방 코드(C 또는 G)와 번갈아 연결하기</p>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            diff_felt = st.select_slider("방금 연습한 체감 난이도", options=["쉬움", "보통", "어려움"], value="어려움")
-            if st.button(f"📝 '{sel_hard}' 집중 연습(5분) 기록 저장"):
-                log_practice(5, sel_hard, "약점 코드 집중 훈련", diff_felt)
-                st.success(f"'{sel_hard}' 연습 내역(체감 난이도: {diff_felt})이 저장되었습니다.")
-
-elif menu == "⑤ 타브 악보":
-    st.markdown("## 🎼 AI 타브 악보 (TAB) 생성기 & 에디터")
-    st.caption("영상 분석에서 추출된 코드 진행 또는 사용자가 직접 지정한 코드로 6줄 기타 타브 악보를 생성하고 수정·저장합니다.")
-
-    default_tab_chords = "C, G, Am, F"
-    is_from_video = False
-    if st.session_state.get("analysis_result") and st.session_state["analysis_result"].get("timeline"):
-        extracted = [r["추정 코드"] for r in st.session_state["analysis_result"]["timeline"][:8]]
-        if extracted:
-            default_tab_chords = ", ".join(extracted)
-            is_from_video = True
-
-    if is_from_video:
-        st.info("ℹ️ 업로드된 영상의 오디오·프레임 분석 결과를 바탕으로 생성된 **추정 타브 악보**입니다. 실제 주법(하이포지션/슬라이드 등)에 맞게 아래 에디터에서 직접 수정하실 수 있습니다.")
-
-    t_col1, t_col2 = st.columns([2, 1])
-    with t_col1:
-        tab_chords_input = st.text_input("타브 악보로 변환할 코드 순서", value=default_tab_chords)
-    with t_col2:
-        strum_style = st.selectbox("주법 패턴 선택", ["기본 8비트 스트로크", "감성 아르페지오 (P-i-m-a)", "파워 코드 / 뮤트 리듬"])
-
-    parsed_chords = [c.strip() for c in re.split(r"[,→\-\s]+", tab_chords_input) if c.strip() in CHORD_DB]
-    if not parsed_chords:
-        parsed_chords = ["C", "G", "Am", "F"]
-
-    generated_tab = generate_ascii_tab(parsed_chords, pattern_style=strum_style)
-
-    st.markdown("#### 📄 생성된 6줄 타브 악보 미리보기")
-    st.markdown(f'<div class="tab-viewer">{generated_tab}</div>', unsafe_allow_html=True)
-
-    st.markdown("#### ✏️ 타브 악보 직접 수정 및 파일 저장")
-    edited_tab_text = st.text_area("악보 텍스트 편집기 (프렛 번호나 반복 기호 |: :| 를 자유롭게 수정하세요)", value=generated_tab, height=210)
-
-    dl_c1, dl_c2 = st.columns(2)
-    with dl_c1:
-        st.download_button(
-            "💾 타브 악보 텍스트(.txt) 다운로드",
-            data=edited_tab_text.encode("utf-8"),
-            file_name=f"GUITAR_LAB_TAB_{datetime.now().strftime('%Y%m%d')}.txt",
-            mime="text/plain",
-            use_container_width=True,
-        )
-    with dl_c2:
-        printable_html = f"""<!DOCTYPE html><html><head><meta charset='utf-8'><title>GUITAR LAB TAB</title></head>
-        <body style='font-family:monospace; padding:30px;'><h2>GUITAR LAB - 타브 악보 시트</h2><p>코드 진행: {' - '.join(parsed_chords)}</p>
-        <pre style='background:#f4f4f4; padding:20px; border-radius:8px; font-size:15px;'>{edited_tab_text}</pre></body></html>"""
-        st.download_button(
-            "🖨️ 인쇄용 악보 시트(.html) 저장",
-            data=printable_html.encode("utf-8"),
-            file_name=f"GUITAR_LAB_SHEET_{datetime.now().strftime('%Y%m%d')}.html",
-            mime="text/html",
-            use_container_width=True,
-        )
-
-elif menu == "⑥ 나만의 노래 연습":
-    st.markdown("## 🎵 나만의 노래 연습실")
-
-    with st.expander("➕ 새로운 연습곡 등록하기", expanded=False):
-        with st.form("add_song_form"):
-            sc1, sc2 = st.columns(2)
-            s_title = sc1.text_input("곡 제목 *", placeholder="예: 너에게 난, 나에게 넌")
-            s_artist = sc2.text_input("아티스트", placeholder="예: 자전거 탄 풍경")
-            sc3, sc4, sc5 = st.columns([2, 1, 1])
-            s_prog = sc3.text_input("코드 진행 * (하이픈 - 또는 쉼표 구분)", value="G - D - Em - Bm - C - G - Am - D")
-            s_bpm = sc4.number_input("BPM", min_value=40, max_value=220, value=92)
-            s_diff = sc5.selectbox("난이도", ["초급", "초중급", "중급", "고급"])
-
-            if st.form_submit_button("🎼 연습 목록에 추가"):
-                if not s_title.strip() or not s_prog.strip():
-                    st.error("곡 제목과 코드 진행을 입력해 주세요.")
-                else:
-                    add_user_song(s_title, s_artist, s_prog, int(s_bpm), s_diff)
-                    st.success(f"'{s_title}' 곡이 연습 목록에 등록되었습니다!")
-                    st.rerun()
-
-    songs_df = fetch_songs_df()
-    if songs_df.empty:
-        st.info("등록된 곡이 없습니다. 위에서 첫 번째 연습곡을 등록해 보세요!")
-    else:
-        song_titles = [f"{'✅' if r['completed'] else '🎸'} {r['title']} - {r['artist']} ({r['difficulty']})" for _, r in songs_df.iterrows()]
-        sel_song_idx = st.selectbox("연습할 곡을 선택하세요", range(len(song_titles)), format_func=lambda i: song_titles[i])
-        song_row = songs_df.iloc[sel_song_idx]
-
-        st.markdown(
-            f"""
-            <div class="studio-card">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
-                    <div>
-                        <span class="studio-badge">{song_row['difficulty']} | {song_row['bpm']} BPM</span>
-                        <h3 style="margin:4px 0;">{song_row['title']} <span style="font-size:1rem; color:#EFE3D2; font-weight:800;">- {song_row['artist']}</span></h3>
-                    </div>
-                    <div style="font-size:1rem; font-weight:800; color:#FCD34D;">상태: <b>{'🎉 연습 완료' if song_row['completed'] else '🔥 연습 진행 중'}</b></div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        song_chords = [c.strip() for c in re.split(r"[,→\-]+", str(song_row["progression"])) if c.strip()]
-        if "song_active_chord_idx" not in st.session_state:
-            st.session_state["song_active_chord_idx"] = 0
-
-        st.markdown("#### 🎹 코드 진행 순서 (코드를 클릭하면 하단에 운지법 다이어그램이 표시됩니다)")
-        ch_cols = st.columns(min(8, max(1, len(song_chords))))
-        for idx, ch in enumerate(song_chords):
-            is_sel = idx == (st.session_state["song_active_chord_idx"] % len(song_chords))
-            if ch_cols[idx % len(ch_cols)].button(f"{'▶ ' if is_sel else ''}{ch}", key=f"song_ch_{song_row['id']}_{idx}", use_container_width=True):
-                st.session_state["song_active_chord_idx"] = idx
-                st.rerun()
-
-        focused_ch = song_chords[st.session_state["song_active_chord_idx"] % len(song_chords)]
-        d_col, act_col = st.columns([1, 1.5])
-        with d_col:
-            st.markdown(f'<div class="studio-card" style="text-align:center;">{render_chord_diagram_svg(focused_ch, 230, 285)}</div>', unsafe_allow_html=True)
-        with act_col:
-            c_info = CHORD_DB.get(focused_ch, {"full_name": focused_ch, "notes": ["-"], "tips": "사용자 지정 코드입니다."})
-            st.markdown(
-                f"""
-                <div class="studio-card">
-                    <h4>선택된 마디 코드: {c_info.get('full_name', focused_ch)}</h4>
-                    <p><b>구성음:</b> <span style="color:#34D399; font-weight:800;">{' - '.join(c_info.get('notes', ['-']))}</span></p>
-                    <p><b>연주 팁:</b> {c_info.get('tips', '')}</p>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            ac1, ac2, ac3 = st.columns(3)
-            with ac1:
-                if st.button("✅ 완료 상태 전환", use_container_width=True):
-                    toggle_song_complete(int(song_row["id"]), int(song_row["completed"]))
-                    st.rerun()
-            with ac2:
-                if st.button("⏱️ 이 곡 10분 연습 기록", use_container_width=True):
-                    log_practice(10, focused_ch, f"곡 연습: {song_row['title']}", "보통")
-                    st.success("10분 연습 기록이 저장되었습니다!")
-            with ac3:
-                if st.button("🗑️ 목록에서 삭제", use_container_width=True):
-                    delete_user_song(int(song_row["id"]))
-                    st.rerun()
-
-elif menu == "⑦ 학습 기록 및 통계":
-    st.markdown("## 📊 나의 기타 학습 기록 및 성장 통계")
-
-    df_logs = fetch_practice_df()
-    songs_df = fetch_songs_df()
-
-    with st.expander("➕ 오늘의 오프라인 기타 연습 시간 직접 기록하기"):
-        with st.form("manual_log_form"):
-            lc1, lc2, lc3, lc4 = st.columns(4)
-            m_chord = lc1.selectbox("연습한 대표 코드", list(CHORD_DB.keys()))
-            m_min = lc2.number_input("연습 시간(분)", min_value=1, max_value=240, value=15)
-            m_act = lc3.selectbox("연습 유형", ["스트로크 리듬", "코드 전환 연습", "곡 카피 연습", "지판 음계 암기"])
-            m_diff = lc4.selectbox("체감 난이도", ["쉬움", "보통", "어려움"])
-            if st.form_submit_button("💾 연습 기록 저장"):
-                log_practice(int(m_min), m_chord, m_act, m_diff)
-                st.success("학습 기록이 SQLite 데이터베이스에 영구 저장되었습니다!")
-                st.rerun()
-
-    if df_logs.empty:
-        st.info("아직 저장된 연습 기록이 없습니다. 코드 사전·연습실·노래 연습에서 연습 완료 버튼을 누르거나 위에서 직접 기록해 보세요!")
-    else:
-        total_min = int(df_logs["minutes"].sum())
-        unique_cnt = int(df_logs["chord_name"].nunique())
-        top_chord = df_logs["chord_name"].value_counts().idxmax()
-        hard_df = df_logs[df_logs["difficulty_felt"] == "어려움"]
-        hardest_chord = hard_df["chord_name"].value_counts().idxmax() if not hard_df.empty else "없음"
-
-        completed_songs = int(songs_df["completed"].sum()) if not songs_df.empty else 0
-        total_songs = len(songs_df) if not songs_df.empty else 1
-        progress_pct = min(100, int((completed_songs / max(1, total_songs)) * 50 + min(50, unique_cnt * 3)))
-
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("총 누적 연습 시간", f"{total_min}분")
-        m2.metric("연습한 코드 종류", f"{unique_cnt}개")
-        m3.metric("가장 자주 연습한 코드", top_chord)
-        m4.metric("집중 보완 필요 코드", hardest_chord)
-
-        st.markdown(f"#### 🏆 종합 학습 진행률: **{progress_pct}%**")
-        st.progress(progress_pct / 100.0)
-
-        ch_col1, ch_col2 = st.columns(2)
-        with ch_col1:
-            st.markdown("#### 📅 최근 7일 일별 연습 시간 (분)")
-            last_7_days = [(datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
-            daily_sum = df_logs.groupby("practice_date")["minutes"].sum().reindex(last_7_days, fill_value=0)
-            st.bar_chart(daily_sum, color="#F59E0B")
-
-        with ch_col2:
-            st.markdown("#### 🎸 코드별 누적 연습 분포")
-            chord_sum = df_logs.groupby("chord_name")["minutes"].sum().sort_values(ascending=False).head(8)
-            st.bar_chart(chord_sum, color="#10B981")
-
-        st.markdown("#### 🗂️ 상세 학습 일지")
-        st.dataframe(
-            df_logs[["practice_date", "chord_name", "activity_type", "minutes", "difficulty_felt"]].rename(
-                columns={
-                    "practice_date": "날짜",
-                    "chord_name": "연습 코드",
-                    "activity_type": "활동 유형",
-                    "minutes": "시간(분)",
-                    "difficulty_felt": "체감 난이도",
-                }
-            ),
-            use_container_width=True,
-            hide_index=True,
-        )
-
-elif menu == "⑧ 설정":
-    st.markdown("## ⚙️ 스튜디오 환경 설정 및 시스템 진단")
-
-    st.markdown(
-        """
-        <div class="studio-card">
-            <h4>🔑 외부 AI API 키 선택 설정 (미입력 시에도 모든 기본 기능 정상 작동)</h4>
-            <p style="font-size:0.95rem; font-weight:700;">
-                GUITAR LAB은 내장된 Librosa 오디오 주파수 엔진과 OpenCV 프레임 분석기를 통해 <b>API 키 없이도</b> 영상 분석, 코드 사전, 타브 악보 생성이 모두 작동합니다.
-                추후 고도화된 LLM 코칭 연동을 원할 경우 아래에 키를 임시 세션에 저장할 수 있습니다.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    with st.form("api_settings_form"):
-        gemini_key = st.text_input("Google Gemini API Key (선택 사항)", value=st.session_state["api_keys"]["gemini"], type="password")
-        openai_key = st.text_input("OpenAI API Key (선택 사항)", value=st.session_state["api_keys"]["openai"], type="password")
-        if st.form_submit_button("💾 설정 저장"):
-            st.session_state["api_keys"]["gemini"] = gemini_key.strip()
-            st.session_state["api_keys"]["openai"] = openai_key.strip()
-            st.success("세션 환경 설정이 안전하게 저장되었습니다.")
-
-    st.markdown("### 🛠️ Streamlit Cloud 라이브러리 로드 상태 진단")
-    diag_data = [
-        {"모듈": "OpenCV (영상 프레임/넥 탐지)", "상태": "✅ 정상 로드됨"},
-        {"모듈": "Librosa (오디오 주파수/크로마/BPM)", "상태": "✅ 정상 로드됨" if LIBROSA_AVAILABLE else "⚠️ 미설치 (영상 분석 모드로 동작)"},
-        {"모듈": "YouTube Transcript API (자막 추출)", "상태": "✅ 정상 로드됨" if YT_TRANSCRIPT_AVAILABLE else "⚠️ 미설치"},
-        {"모듈": "SQLite 로컬 영구 저장소", "상태": f"✅ 연결됨 ({DB_PATH})"},
+        <div>{SVG_ACOUSTIC_GUITAR}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # 메인 6대 메뉴 카드
+    st.subheader("🧭 학습 스튜디오 바로가기")
+    cards = [
+        ("기타 코드 도감", "📖 기타 코드 도감", "메이저·마이너·7th·바레 코드 운지법과 구성음, 연습 팁 완벽 정리"),
+        ("기타 지판 학습", "🎸 기타 지판 학습", "12프렛 인터랙티브 지판에서 직접 음을 눌러 소리와 스케일 확인"),
+        ("코드 연습실", "🎯 코드 연습실", "BPM 메트로놈과 인기 코드 진행으로 코드 전환 속도 훈련"),
+        ("코드 퀴즈", "🧩 코드 퀴즈", "다이어그램과 코드 이름을 맞히는 초급·중급 객관식 퀴즈"),
+        ("나만의 노래", "🎵 나만의 노래", "좋아하는 곡의 코드 진행을 저장하고 코드표를 바로 연결"),
+        ("나의 연습 기록", "📊 나의 연습 기록", "누적 연습 시간, 7일 그래프, 어려운 코드 집중 관리")
     ]
-    st.table(pd.DataFrame(diag_data))
+
+    for row_start in range(0, 6, 3):
+        cols = st.columns(3)
+        for idx, (page_key, title, desc) in enumerate(cards[row_start:row_start + 3]):
+            with cols[idx]:
+                st.markdown(f"""
+                <div class="vintage-card" style="min-height:135px;">
+                    <h4 style="margin:0 0 8px 0; color:#2C1E16;">{title}</h4>
+                    <p style="font-size:0.9rem; color:#6E5849; margin:0;">{desc}</p>
+                </div>
+                """, unsafe_allow_html=True)
+                if st.button(f"{title} 열기 →", key=f"home_card_{page_key}", use_container_width=True):
+                    navigate_to(page_key)
+                    st.rerun()
+
+    st.markdown("---")
+
+    # 하단 3단: 오늘의 추천 코드 / 최근 학습 코드 / 즐겨찾기 & 어려운 코드
+    col1, col2, col3 = st.columns([1.2, 1, 1])
+
+    # 오늘의 추천 코드 (날짜 시드 기반)
+    day_seed = int(datetime.now().strftime("%Y%m%d"))
+    chord_keys = list(CHORD_DB.keys())
+    today_chord_key = chord_keys[day_seed % len(chord_keys)]
+    today_chord = CHORD_DB[today_chord_key]
+
+    with col1:
+        st.subheader("✨ 오늘의 추천 코드")
+        c_left, c_right = st.columns([1, 1])
+        with c_left:
+            st.markdown(render_chord_diagram_svg(today_chord, width=190, height=230), unsafe_allow_html=True)
+        with c_right:
+            st.markdown(f"### {today_chord['name']} ({today_chord['full_name']})")
+            st.markdown(f"<span class='badge-orange'>{today_chord['category']}</span> <span class='badge-mustard'>{today_chord['difficulty']}</span>", unsafe_allow_html=True)
+            st.write("")
+            st.write(f"**구성음:** {', '.join(today_chord['notes'])}")
+            st.caption(today_chord["description"])
+            if st.button("도감에서 자세히 보기", key="home_today_btn", type="primary"):
+                navigate_to("기타 코드 도감", today_chord_key)
+                st.rerun()
+
+    with col2:
+        st.subheader("🕒 최근 학습한 코드")
+        recent = st.session_state.recent_chords
+        if recent:
+            for rc in recent:
+                if rc in CHORD_DB:
+                    info = CHORD_DB[rc]
+                    if st.button(f"🎸 {rc} — {info['category']} ({info['difficulty']})", key=f"recent_{rc}", use_container_width=True):
+                        navigate_to("기타 코드 도감", rc)
+                        st.rerun()
+        else:
+            st.info("아직 학습한 코드가 없습니다.")
+
+    with col3:
+        st.subheader("⭐ 즐겨찾기 & 어려운 코드")
+        favs = get_favorites()
+        diffs = get_difficult_chords()
+
+        st.markdown("**즐겨찾기 목록**")
+        if favs:
+            f_cols = st.columns(3)
+            for idx, fc in enumerate(favs[:6]):
+                with f_cols[idx % 3]:
+                    if st.button(f"⭐ {fc}", key=f"home_fav_{fc}", use_container_width=True):
+                        navigate_to("기타 코드 도감", fc)
+                        st.rerun()
+        else:
+            st.caption("도감에서 자주 쓰는 코드를 즐겨찾기에 추가해 보세요.")
+
+        st.markdown("<div style='margin-top:14px;'><b>🔥 나만의 어려운 코드</b></div>", unsafe_allow_html=True)
+        if diffs:
+            for dc_name, dc_memo, _ in diffs[:4]:
+                if st.button(f"🔥 {dc_name} {f'({dc_memo[:10]}..)' if len(dc_memo)>10 else f'({dc_memo})' if dc_memo else ''}", key=f"home_diff_{dc_name}", use_container_width=True):
+                    navigate_to("기타 코드 도감", dc_name)
+                    st.rerun()
+        else:
+            st.caption("연습이 더 필요한 코드를 도감에서 저장해 집중 관리하세요.")
+
+# ==============================================================================
+# 9. 페이지 2: 핵심 기능 — 기타 코드 도감
+# ==============================================================================
+def render_chord_encyclopedia():
+    st.markdown(f"""
+    <div style="display:flex; align-items:center; gap:14px; margin-bottom:10px;">
+        {SVG_HEADSTOCK_DECO}
+        <div>
+            <h1 style="margin:0;">📖 기타 코드 도감</h1>
+            <p style="color:#6E5849; margin:0;">원하는 코드를 검색하고 정확한 운지법, 구성음, 초보자 연습 팁을 확인하세요.</p>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # 검색 및 필터 바
+    f_col1, f_col2, f_col3, f_col4 = st.columns([1.5, 1.4, 1.1, 1.2])
+    with f_col1:
+        search_q = st.text_input("🔍 코드 이름 검색", placeholder="예: C, Am, G7, Fmaj7, sus4, Bb...")
+    with f_col2:
+        categories = [
+            "전체", "메이저 (Major)", "마이너 (Minor)", "세븐스 (7th)",
+            "메이저 7 (Maj7)", "서스펜디드 (sus2/sus4)", "샵/플랫 (# / b)"
+        ]
+        sel_cat = st.selectbox("📂 코드 종류별 필터", categories)
+    with f_col3:
+        sel_diff = st.selectbox("🎯 난이도", ["전체", "초급", "중급"])
+    with f_col4:
+        special_filter = st.selectbox("📌 보관함 필터", ["전체 코드", "⭐ 즐겨찾기만", "🔥 나만의 어려운 코드만"])
+
+    # 필터링 로직
+    fav_list = get_favorites()
+    diff_dict = {row[0]: row[1] for row in get_difficult_chords()}
+
+    filtered_keys = []
+    for k, v in CHORD_DB.items():
+        if search_q.strip():
+            q_low = search_q.strip().lower()
+            if q_low not in k.lower() and q_low not in v["full_name"].lower():
+                continue
+        if sel_cat != "전체" and v["category"] != sel_cat:
+            continue
+        if sel_diff != "전체" and v["difficulty"] != sel_diff:
+            continue
+        if special_filter == "⭐ 즐겨찾기만" and k not in fav_list:
+            continue
+        if special_filter == "🔥 나만의 어려운 코드만" and k not in diff_dict:
+            continue
+        filtered_keys.append(k)
+
+    st.markdown(f"**검색 결과:** 총 `{len(filtered_keys)}개` 코드")
+
+    if not filtered_keys:
+        st.markdown(f"""
+        <div class="vintage-card" style="text-align:center; padding:32px;">
+            {SVG_EMPTY_PICK}
+            <h4>조건에 일치하는 코드가 없습니다.</h4>
+            <p style="color:#6E5849;">검색어나 필터 조건을 변경해 다시 찾아보세요.</p>
+        </div>
+        """, unsafe_allow_html=True)
+        return
+
+    # 선택된 코드가 현재 목록에 없으면 첫 번째 항목으로 자동 설정
+    if st.session_state.selected_chord not in filtered_keys:
+        st.session_state.selected_chord = filtered_keys[0]
+
+    # 코드 선택 버튼 그리드 (가로 스크롤 방지 및 빠른 탭 선택)
+    st.markdown("#### 🎸 코드 선택")
+    grid_cols = st.columns(8)
+    for idx, ck in enumerate(filtered_keys):
+        with grid_cols[idx % 8]:
+            prefix = "⭐" if ck in fav_list else ("🔥" if ck in diff_dict else "")
+            btn_type = "primary" if st.session_state.selected_chord == ck else "secondary"
+            if st.button(f"{prefix}{ck}", key=f"enc_btn_{ck}", use_container_width=True, type=btn_type):
+                navigate_to("기타 코드 도감", ck)
+                st.rerun()
+
+    st.markdown("---")
+
+    # 선택된 코드 상세 뷰
+    cur_key = st.session_state.selected_chord
+    chord = CHORD_DB[cur_key]
+    is_fav = cur_key in fav_list
+    is_diff = cur_key in diff_dict
+
+    left_col, right_col = st.columns([1.05, 1.55])
+
+    with left_col:
+        st.markdown(f"""
+        <div style="text-align:center;">
+            {render_chord_diagram_svg(chord, width=290, height=345)}
+        </div>
+        """, unsafe_allow_html=True)
+
+        # 코드 소리 미리듣기
+        audio_bytes = generate_chord_audio(chord["frets"])
+        st.audio(audio_bytes, format="audio/wav")
+
+        # 즐겨찾기 & 어려운 코드 저장 버튼
+        b_col1, b_col2 = st.columns(2)
+        with b_col1:
+            fav_label = "⭐ 즐겨찾기 해제" if is_fav else "☆ 즐겨찾기 추가"
+            if st.button(fav_label, key=f"fav_toggle_{cur_key}", use_container_width=True):
+                toggle_favorite(cur_key)
+                st.rerun()
+        with b_col2:
+            if is_diff:
+                if st.button("🔥 어려운 코드 해제", key=f"diff_del_{cur_key}", use_container_width=True):
+                    remove_difficult_chord(cur_key)
+                    st.rerun()
+            else:
+                if st.button("🔥 어려운 코드 등록", key=f"diff_add_{cur_key}", use_container_width=True):
+                    save_difficult_chord(cur_key, "집중 연습 필요")
+                    st.rerun()
+
+        # 어려운 코드 메모 입력/수정 박스
+        with st.expander("📝 나만의 어려운 코드 메모 저장", expanded=is_diff):
+            default_memo = diff_dict.get(cur_key, "")
+            memo_input = st.text_input("어려운 이유나 연습 포인트 메모", value=default_memo, placeholder="예: 1번줄 바레 소리가 안 남, C에서 전환 느림")
+            if st.button("나만의 어려운 코드로 저장", key=f"save_memo_{cur_key}", type="primary", use_container_width=True):
+                save_difficult_chord(cur_key, memo_input)
+                st.success(f"'{cur_key}' 코드가 나만의 어려운 코드 보관함에 저장되었습니다!")
+                st.rerun()
+
+    with right_col:
+        st.markdown(f"""
+        <div class="vintage-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+                <h2 style="margin:0; font-size:2.2rem;">{chord['name']} <span style="font-size:1.2rem; color:#6E5849; font-weight:400;">({chord['full_name']})</span></h2>
+                <div>
+                    <span class="badge-orange">{chord['category']}</span>
+                    <span class="badge-mustard">{chord['difficulty']}</span>
+                </div>
+            </div>
+            <p style="margin-top:14px; font-size:1.02rem; line-height:1.6;">{chord['description']}</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+        # 구성음 & 대체 코드
+        m_col1, m_col2 = st.columns(2)
+        with m_col1:
+            st.markdown("#### 🎼 구성음 (Chord Tones)")
+            notes_html = " ".join([f"<span class='badge-brown' style='font-size:0.95rem; margin-right:6px;'>{n}</span>" for n in chord["notes"]])
+            st.markdown(notes_html, unsafe_allow_html=True)
+
+        with m_col2:
+            st.markdown("#### 🔄 비슷한 대체 코드")
+            alt_cols = st.columns(len(chord["alternatives"]))
+            for idx, alt in enumerate(chord["alternatives"]):
+                clean_alt = alt.split(" ")[0]
+                with alt_cols[idx]:
+                    if clean_alt in CHORD_DB:
+                        if st.button(f"👉 {alt}", key=f"alt_{cur_key}_{idx}", use_container_width=True):
+                            navigate_to("기타 코드 도감", clean_alt)
+                            st.rerun()
+                    else:
+                        st.markdown(f"<span class='badge-mustard'>{alt}</span>", unsafe_allow_html=True)
+
+        st.markdown("")
+        # 6개 줄 운지 위치 및 손가락 상세 표
+        st.markdown("#### 🖐️ 6개 줄 운지 위치 및 손가락 가이드")
+        rows = []
+        for s_idx in range(6):
+            fr = chord["frets"][s_idx]
+            fn = chord["fingers"][s_idx]
+            if fr == -1:
+                fret_str = "✕ 뮤트 (치지 않음)"
+                finger_str = "-"
+            elif fr == 0:
+                fret_str = "○ 개방현 (Open)"
+                finger_str = "누르지 않음"
+            else:
+                fret_str = f"{fr} 프렛"
+                finger_str = FINGER_NAMES.get(fn, "-")
+            rows.append({
+                "줄 번호": STRING_LABELS[s_idx],
+                "프렛 위치": fret_str,
+                "사용 손가락": finger_str
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+
+        # 초보자 연습 주의점
+        st.markdown(f"""
+        <div class="vintage-card" style="background-color:#FDF6EC; border-left:5px solid #D96B27;">
+            <h4 style="margin:0 0 6px 0; color:#D96B27;">💡 초보자가 연습할 때 주의할 점</h4>
+            <p style="margin:0; color:#2C1E16; line-height:1.6;">{chord['tip']}</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+# ==============================================================================
+# 10. 페이지 3: 기타 지판 학습실 (12프렛 인터랙티브)
+# ==============================================================================
+def render_fretboard_page():
+    st.title("🎸 기타 지판 학습실 (12프렛)")
+    st.markdown("6개 줄과 12프렛의 음이름을 시각적으로 익히고, 프렛 버튼을 클릭해 실제 기타 소리를 들어보세요.")
+
+    ctrl1, ctrl2, ctrl3 = st.columns([1.4, 1.2, 1.2])
+    with ctrl1:
+        highlight_chord = st.selectbox(
+            "🎯 코드 구성음 강조 표시",
+            ["선택 안 함 (전체 음계 보기)"] + list(CHORD_DB.keys())
+        )
+    with ctrl2:
+        show_all_notes = st.checkbox("모든 프렛 음이름 표시", value=True)
+    with ctrl3:
+        if st.button("🧹 선택한 지판 초기화", use_container_width=True):
+            st.session_state.fretboard_selected = []
+            st.session_state.last_played_note = None
+            st.rerun()
+
+    # 강조할 코드의 음이름 추출 (예: "C (도)" -> "C")
+    target_pitch_classes = set()
+    if highlight_chord != "선택 안 함 (전체 음계 보기)":
+        raw_notes = CHORD_DB[highlight_chord]["notes"]
+        for rn in raw_notes:
+            pc = rn.split(" ")[0]
+            # 플랫을 샵 표기로 통일 매핑
+            flat_map = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
+            target_pitch_classes.add(flat_map.get(pc, pc))
+        st.info(f"**{highlight_chord} 코드 구성음 강조 중:** {', '.join(raw_notes)}")
+
+    # 지판 UI (1번줄 e가 맨 위, 6번줄 E가 맨 아래 — 실제 기타를 내려다보는 타브/지판 시점)
+    st.markdown("#### 🎼 인터랙티브 12프렛 지판 (프렛을 클릭하면 소리가 재생됩니다)")
+
+    # 프렛 번호 헤더 (0 ~ 12)
+    header_cols = st.columns([1.1] + [1] * 13)
+    header_cols[0].markdown("**줄 \\ 프렛**")
+    for f in range(13):
+        dot_mark = " ●" if f in [3, 5, 7, 9] else (" ●●" if f == 12 else "")
+        header_cols[f + 1].markdown(f"<div style='text-align:center; font-weight:700; color:#6E5849;'>{f}fr{dot_mark}</div>", unsafe_allow_html=True)
+
+    # 1번줄(인덱스 5)부터 6번줄(인덱스 0) 역순 출력
+    display_order = [5, 4, 3, 2, 1, 0]
+    string_short = ["6번 E", "5번 A", "4번 D", "3번 G", "2번 B", "1번 e"]
+
+    for s_idx in display_order:
+        cols = st.columns([1.1] + [1] * 13)
+        cols[0].markdown(f"<div style='padding-top:6px; font-weight:700;'>{string_short[s_idx]}</div>", unsafe_allow_html=True)
+        for f in range(13):
+            full_note, pitch_class = get_note_name(s_idx, f)
+            is_selected = (s_idx, f) in st.session_state.fretboard_selected
+            is_chord_tone = pitch_class in target_pitch_classes
+
+            if is_selected:
+                label = f"🔊{pitch_class}"
+                b_type = "primary"
+            elif is_chord_tone:
+                label = f"★{pitch_class}"
+                b_type = "primary"
+            else:
+                label = pitch_class if show_all_notes else "·"
+                b_type = "secondary"
+
+            with cols[f + 1]:
+                if st.button(label, key=f"fb_{s_idx}_{f}", use_container_width=True, type=b_type):
+                    if (s_idx, f) in st.session_state.fretboard_selected:
+                        st.session_state.fretboard_selected.remove((s_idx, f))
+                    else:
+                        st.session_state.fretboard_selected.append((s_idx, f))
+                    st.session_state.last_played_note = (s_idx, f, full_note)
+                    st.rerun()
+
+    st.markdown("---")
+
+    # 선택한 음 정보 및 오디오 재생 패널
+    p_col1, p_col2 = st.columns([1, 1])
+    with p_col1:
+        st.subheader("🔊 방금 누른 프렛 사운드")
+        if st.session_state.last_played_note:
+            s_i, fr_i, f_note = st.session_state.last_played_note
+            st.success(f"**{STRING_LABELS[s_i]} — {fr_i}프렛** | 음이름: **{f_note}**")
+            note_wav = generate_single_note_audio(s_i, fr_i)
+            st.audio(note_wav, format="audio/wav", autoplay=True)
+        else:
+            st.caption("위 지판에서 원하는 프렛 버튼을 클릭하면 해당 음의 이름과 기타 소리가 재생됩니다.")
+
+    with p_col2:
+        st.subheader("🎶 내가 선택한 지판 음 조합")
+        if st.session_state.fretboard_selected:
+            sel_labels = [f"{STRING_LABELS[s]} {fr}fr ({get_note_name(s, fr)[0]})" for s, fr in st.session_state.fretboard_selected]
+            st.write(", ".join(sel_labels))
+            if st.button("선택한 음들 화음으로 동시 연주하기 ▶", type="primary"):
+                freqs = [OPEN_STRING_FREQS[s] * (2 ** (fr / 12.0)) for s, fr in st.session_state.fretboard_selected]
+                combo_wav = synth_pluck_wave(freqs, duration=1.5, strum_delay=0.04)
+                st.audio(combo_wav, format="audio/wav", autoplay=True)
+        else:
+            st.caption("여러 줄의 프렛을 클릭해 나만의 코드 보이싱을 조합해 볼 수 있습니다.")
+
+# ==============================================================================
+# 11. 페이지 4: 코드 연습실 (메트로놈 + 코드 진행 + 연습 기록)
+# ==============================================================================
+PRESET_PROGRESSIONS = {
+    "왕도 진행 (C → G → Am → F)": ["C", "G", "Am", "F"],
+    "캐논 변형 팝 진행 (G → Em → C → D)": ["G", "Em", "C", "D"],
+    "감성 마이너 진행 (Am → F → C → G)": ["Am", "F", "C", "G"],
+    "재즈·보사노바 입문 (C → Am7 → Dm7 → G7)": ["C", "Am7", "Dm7", "G7"],
+    "초보자 오픈 코드 기초 (Em → Am → D7 → G)": ["Em", "Am", "D7", "G"],
+    "바레 코드 극복 코스 (F → G → Em → Am)": ["F", "G", "Em", "Am"]
+}
+
+def render_practice_room():
+    st.markdown(f"""
+    <div style="display:flex; align-items:center; gap:14px; margin-bottom:10px;">
+        {SVG_SHEET_MUSIC}
+        <div>
+            <h1 style="margin:0;">🎯 코드 연습실</h1>
+            <p style="color:#6E5849; margin:0;">메트로놈 박자에 맞춰 코드 전환을 연습하고 오늘의 연습 시간을 기록하세요.</p>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # 상단: 메트로놈 & 연습 타이머 설정
+    m_col1, m_col2, m_col3 = st.columns([1.2, 1.2, 1])
+
+    with m_col1:
+        st.subheader("⏱️ 메트로놈 설정")
+        bpm = st.slider("템포 (BPM)", min_value=40, max_value=180, value=80, step=2)
+        beats = st.radio("박자", [4, 3], horizontal=True, format_func=lambda x: f"{x}/4 박자")
+        metro_wav = generate_metronome_bar_audio(bpm, beats)
+        st.caption("아래 플레이어의 루프(반복) 기능을 켜면 메트로놈으로 활용할 수 있습니다.")
+        st.audio(metro_wav, format="audio/wav")
+
+    with m_col2:
+        st.subheader("🎼 코드 진행 선택")
+        mode = st.radio("진행 방식", ["추천 코드 진행 코스", "직접 코드 진행 입력"], horizontal=True)
+        if mode == "추천 코드 진행 코스":
+            chosen_preset = st.selectbox("연습 코스 선택", list(PRESET_PROGRESSIONS.keys()))
+            prog_chords = PRESET_PROGRESSIONS[chosen_preset]
+        else:
+            custom_str = st.text_input("코드를 쉼표(,) 또는 하이픈(-)으로 구분해 입력", value="C - G - Am - F")
+            raw_tokens = [t.strip() for t in custom_str.replace("-", ",").split(",") if t.strip()]
+            prog_chords = raw_tokens if raw_tokens else ["C", "G", "Am", "F"]
+
+    with m_col3:
+        st.subheader("🕒 연습 타이머 & 기록")
+        if not st.session_state.practice_running:
+            if st.button("▶ 연습 시작 (타이머 ON)", type="primary", use_container_width=True):
+                st.session_state.practice_running = True
+                st.session_state.practice_start_time = time.time()
+                st.rerun()
+        else:
+            elapsed_sec = int(time.time() - st.session_state.practice_start_time)
+            mins, secs = divmod(elapsed_sec, 60)
+            st.metric("현재 연습 경과 시간", f"{mins}분 {secs}초")
+            if st.button("⏹ 연습 정지 및 자동 기록", type="primary", use_container_width=True):
+                save_mins = max(1, round(elapsed_sec / 60))
+                for c in set(prog_chords):
+                    if c in CHORD_DB:
+                        add_practice_log(c, save_mins, bpm, f"코드 진행 연습 ({' → '.join(prog_chords)})")
+                st.session_state.practice_running = False
+                st.session_state.practice_start_time = None
+                st.success(f"총 {save_mins}분 연습 기록이 저장되었습니다!")
+                st.rerun()
+
+        with st.expander("✍️ 수동으로 연습 시간 기록하기"):
+            manual_mins = st.number_input("연습 시간(분)", min_value=1, max_value=300, value=15)
+            manual_note = st.text_input("연습 메모", value=f"{' → '.join(prog_chords)} 전환 연습")
+            if st.button("기록 저장", use_container_width=True):
+                valid_chords = [c for c in set(prog_chords) if c in CHORD_DB]
+                if not valid_chords:
+                    valid_chords = ["C"]
+                for c in valid_chords:
+                    add_practice_log(c, manual_mins, bpm, manual_note)
+                st.success("연습 일지에 성공적으로 기록되었습니다!")
+
+    st.markdown("---")
+
+    # 코드 전환 가이드 보드
+    st.subheader("🔄 코드 전환 연습 보드")
+    step_cols = st.columns([1, 2, 1])
+    with step_cols[0]:
+        if st.button("◀ 이전 코드", use_container_width=True):
+            st.session_state.practice_step = (st.session_state.practice_step - 1) % len(prog_chords)
+            st.rerun()
+    with step_cols[1]:
+        cur_step = st.session_state.practice_step % len(prog_chords)
+        flow_badges = []
+        for idx, pc in enumerate(prog_chords):
+            if idx == cur_step:
+                flow_badges.append(f"<span class='badge-orange' style='font-size:1.15rem; padding:6px 14px;'>▶ {pc}</span>")
+            else:
+                flow_badges.append(f"<span class='badge-brown' style='font-size:1rem;'>{pc}</span>")
+        st.markdown(f"<div style='text-align:center; padding-top:4px;'>{' → '.join(flow_badges)}</div>", unsafe_allow_html=True)
+    with step_cols[2]:
+        if st.button("다음 코드 ▶", use_container_width=True, type="primary"):
+            st.session_state.practice_step = (st.session_state.practice_step + 1) % len(prog_chords)
+            st.rerun()
+
+    st.write("")
+    # 진행에 포함된 코드 다이어그램 나란히 배치
+    diag_cols = st.columns(min(len(prog_chords), 4))
+    for idx, cname in enumerate(prog_chords[:4]):
+        with diag_cols[idx]:
+            is_active = (idx == (st.session_state.practice_step % len(prog_chords)))
+            border_style = "border: 2.5px solid #D96B27;" if is_active else ""
+            st.markdown(f"<div class='vintage-card' style='text-align:center; {border_style}'><h4>{idx+1}. {cname}</h4></div>", unsafe_allow_html=True)
+            if cname in CHORD_DB:
+                st.markdown(render_chord_diagram_svg(CHORD_DB[cname], width=210, height=250), unsafe_allow_html=True)
+                st.audio(generate_chord_audio(CHORD_DB[cname]["frets"]), format="audio/wav")
+            else:
+                st.warning(f"'{cname}' 코드는 도감에 등록되지 않은 코드입니다.")
+
+# ==============================================================================
+# 12. 페이지 5: 기타 코드 퀴즈
+# ==============================================================================
+def build_quiz_questions(difficulty, num_q=5):
+    pool = [k for k, v in CHORD_DB.items() if (difficulty == "전체" or v["difficulty"] == difficulty)]
+    if len(pool) < 4:
+        pool = list(CHORD_DB.keys())
+    selected_targets = random.sample(pool, min(num_q, len(pool)))
+    questions = []
+    for idx, target in enumerate(selected_targets):
+        q_type = "diagram_to_name" if idx % 2 == 0 else "name_to_diagram"
+        distractors = random.sample([k for k in CHORD_DB.keys() if k != target], 3)
+        options = distractors + [target]
+        random.shuffle(options)
+        questions.append({
+            "type": q_type,
+            "target": target,
+            "options": options
+        })
+    return questions
+
+def render_quiz_page():
+    st.title("🧩 기타 코드 퀴즈")
+    st.markdown("다이어그램과 코드 이름을 매칭하며 눈과 손으로 익힌 코드를 테스트해 보세요!")
+
+    qs = st.session_state.quiz_state
+
+    # 상단 컨트롤
+    c1, c2, c3 = st.columns([1.2, 1, 1])
+    with c1:
+        diff_sel = st.selectbox("난이도 선택", ["초급", "중급", "전체"], index=["초급", "중급", "전체"].index(qs["difficulty"]))
+    with c2:
+        if st.button("🔄 새 퀴즈 시작 / 다시 풀기", type="primary", use_container_width=True):
+            st.session_state.quiz_state = {
+                "difficulty": diff_sel,
+                "q_idx": 0,
+                "score": 0,
+                "total": 5,
+                "answered": False,
+                "user_choice": None,
+                "questions": build_quiz_questions(diff_sel, 5)
+            }
+            st.rerun()
+
+    if not qs["questions"] or qs["difficulty"] != diff_sel:
+        st.session_state.quiz_state = {
+            "difficulty": diff_sel,
+            "q_idx": 0,
+            "score": 0,
+            "total": 5,
+            "answered": False,
+            "user_choice": None,
+            "questions": build_quiz_questions(diff_sel, 5)
+        }
+        qs = st.session_state.quiz_state
+
+    # 퀴즈 종료 화면
+    if qs["q_idx"] >= len(qs["questions"]):
+        total = len(qs["questions"])
+        score = qs["score"]
+        acc = round((score / total) * 100) if total > 0 else 0
+        st.markdown(f"""
+        <div class="vintage-card" style="text-align:center; padding:36px;">
+            <h2>🎉 퀴즈 완료!</h2>
+            <h1 style="color:#D96B27 !important; font-size:3rem;">{score} / {total}점 ({acc}%)</h1>
+            <p style="font-size:1.1rem; color:#6E5849;">
+                {"완벽합니다! 코드 마스터에 한 걸음 더 다가갔어요." if acc >= 80 else "좋아요! 헷갈렸던 코드는 코드 도감에서 다시 한 번 확인해 보세요."}
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+        if st.button("다시 풀기 🔁", type="primary"):
+            st.session_state.quiz_state["questions"] = []
+            st.rerun()
+        return
+
+    # 진행 현황
+    cur_q = qs["questions"][qs["q_idx"]]
+    st.progress((qs["q_idx"]) / len(qs["questions"]), text=f"문제 {qs['q_idx'] + 1} / {len(qs['questions'])} | 현재 점수: {qs['score']}점")
+
+    target_chord = CHORD_DB[cur_q["target"]]
+
+    if cur_q["type"] == "diagram_to_name":
+        st.subheader("Q. 아래 기타 코드 다이어그램이 나타내는 코드 이름은 무엇일까요?")
+        q_col1, q_col2 = st.columns([1, 1.3])
+        with q_col1:
+            st.markdown(render_chord_diagram_svg(target_chord, width=260, height=310), unsafe_allow_html=True)
+        with q_col2:
+            st.write("보기 중 정답을 선택하세요:")
+            for opt in cur_q["options"]:
+                opt_info = CHORD_DB[opt]
+                if st.button(f"{opt} ({opt_info['full_name']})", key=f"q_opt_{qs['q_idx']}_{opt}", disabled=qs["answered"], use_container_width=True):
+                    qs["answered"] = True
+                    qs["user_choice"] = opt
+                    if opt == cur_q["target"]:
+                        qs["score"] += 1
+                    st.rerun()
+    else:
+        st.subheader(f"Q. 다음 중 '{cur_q['target']} ({target_chord['full_name']})' 코드의 올바른 운지법은?")
+        opt_cols = st.columns(4)
+        for idx, opt in enumerate(cur_q["options"]):
+            with opt_cols[idx]:
+                st.markdown(f"**보기 {idx + 1}**")
+                st.markdown(render_chord_diagram_svg(CHORD_DB[opt], width=200, height=245), unsafe_allow_html=True)
+                if st.button(f"보기 {idx + 1} 선택", key=f"q_diag_{qs['q_idx']}_{opt}", disabled=qs["answered"], use_container_width=True):
+                    qs["answered"] = True
+                    qs["user_choice"] = opt
+                    if opt == cur_q["target"]:
+                        qs["score"] += 1
+                    st.rerun()
+
+    # 정답 및 해설 피드백
+    if qs["answered"]:
+        if qs["user_choice"] == cur_q["target"]:
+            st.success(f"⭕ 정답입니다! **{cur_q['target']}** ({target_chord['full_name']}) — 구성음: {', '.join(target_chord['notes'])}")
+        else:
+            st.error(f"❌ 오답입니다. 선택하신 답은 **{qs['user_choice']}**, 정답은 **{cur_q['target']} ({target_chord['full_name']})** 입니다.")
+            st.info(f"💡 **팁:** {target_chord['tip']}")
+
+        if st.button("다음 문제로 이동 →", type="primary"):
+            qs["q_idx"] += 1
+            qs["answered"] = False
+            qs["user_choice"] = None
+            st.rerun()
+
+# ==============================================================================
+# 13. 페이지 6: 나만의 노래 연습실
+# ==============================================================================
+def render_my_songs_page():
+    st.title("🎵 나만의 노래 연습실")
+    st.markdown("연습하고 싶은 곡의 코드 진행을 저장하고, 곡에 쓰인 코드를 클릭해 바로 운지법을 확인하세요.")
+
+    with st.expander("➕ 새 연습곡 추가하기", expanded=True):
+        s_c1, s_c2 = st.columns(2)
+        with s_c1:
+            song_title = st.text_input("노래 제목", placeholder="예: 봄날, Let It Be, 밤편지")
+            song_prog = st.text_input("코드 진행 (쉼표 또는 - 로 구분)", placeholder="예: C - G - Am - F")
+        with s_c2:
+            song_artist = st.text_input("가수 / 아티스트", placeholder="예: The Beatles, 아이유")
+            sub_c1, sub_c2 = st.columns(2)
+            with sub_c1:
+                song_bpm = st.number_input("목표 BPM", min_value=40, max_value=220, value=90)
+            with sub_c2:
+                song_diff = st.selectbox("곡 난이도", ["초급", "중급", "고급"])
+
+        if st.button("연습곡 저장하기", type="primary"):
+            if not song_title.strip() or not song_prog.strip():
+                st.warning("노래 제목과 코드 진행을 입력해 주세요.")
+            else:
+                add_song(song_title.strip(), song_artist.strip() or "Unknown", song_prog.strip(), song_bpm, song_diff)
+                st.success(f"'{song_title}' 곡이 연습실에 등록되었습니다!")
+                st.rerun()
+
+    st.markdown("---")
+    songs_df = get_songs()
+
+    if songs_df.empty:
+        st.markdown(f"""
+        <div class="vintage-card" style="text-align:center; padding:32px;">
+            {SVG_EMPTY_PICK}
+            <h4>아직 등록된 연습곡이 없습니다.</h4>
+            <p style="color:#6E5849;">위 입력창에서 좋아하는 곡의 코드 진행을 추가해 보세요!</p>
+        </div>
+        """, unsafe_allow_html=True)
+        return
+
+    for _, row in songs_df.iterrows():
+        is_done = row["completed"] == 1
+        status_badge = "<span class='badge-orange'>✅ 연습 완료</span>" if is_done else "<span class='badge-mustard'>🎸 연습 중</span>"
+        st.markdown(f"""
+        <div class="vintage-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+                <div>
+                    <h3 style="margin:0;">{row['title']} <span style="font-size:1rem; color:#6E5849; font-weight:400;">— {row['artist']}</span></h3>
+                    <p style="margin:6px 0 0 0; color:#6E5849; font-size:0.9rem;">BPM: <b>{row['bpm']}</b> • 난이도: <b>{row['difficulty']}</b> • 등록일: {row['created_at']}</p>
+                </div>
+                <div>{status_badge}</div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        # 곡에 포함된 코드 버튼 (클릭 시 코드 도감으로 즉시 이동)
+        tokens = [t.strip() for t in str(row["progression"]).replace("-", ",").split(",") if t.strip()]
+        c_cols = st.columns(min(len(tokens) + 2, 8))
+        for idx, tok in enumerate(tokens[:6]):
+            with c_cols[idx]:
+                if tok in CHORD_DB:
+                    if st.button(f"📖 {tok}", key=f"song_{row['id']}_ch_{idx}_{tok}", use_container_width=True):
+                        navigate_to("기타 코드 도감", tok)
+                        st.rerun()
+                else:
+                    st.button(tok, key=f"song_{row['id']}_raw_{idx}", disabled=True, use_container_width=True)
+
+        act_c1, act_c2, _ = st.columns([1.2, 1, 3])
+        with act_c1:
+            done_text = "↩ 연습 중으로 변경" if is_done else "✅ 연습 완료 표시"
+            if st.button(done_text, key=f"song_done_{row['id']}", use_container_width=True):
+                toggle_song_complete(row["id"], row["completed"])
+                st.rerun()
+        with act_c2:
+            if st.button("🗑️ 삭제", key=f"song_del_{row['id']}", use_container_width=True):
+                delete_song(row["id"])
+                st.rerun()
+
+# ==============================================================================
+# 14. 페이지 7: 나의 연습 기록 & 어려운 코드 관리
+# ==============================================================================
+def render_practice_history_page():
+    st.title("📊 나의 연습 기록")
+    st.markdown("SQLite에 저장된 누적 연습 데이터와 집중 연습이 필요한 어려운 코드를 한눈에 확인하세요.")
+
+    logs_df = get_practice_logs()
+    diffs = get_difficult_chords()
+
+    # 상단 요약 지표
+    total_mins = int(logs_df["duration_minutes"].sum()) if not logs_df.empty else 0
+    unique_chords = int(logs_df["chord_name"].nunique()) if not logs_df.empty else 0
+    most_practiced = logs_df["chord_name"].mode()[0] if not logs_df.empty else "-"
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("⏱️ 총 누적 연습 시간", f"{total_mins}분")
+    k2.metric("🎸 학습한 코드 종류", f"{unique_chords}개")
+    k3.metric("🏆 가장 많이 연습한 코드", most_practiced)
+    k4.metric("🔥 등록된 어려운 코드", f"{len(diffs)}개")
+
+    st.markdown("---")
+
+    # 어려운 코드 전용 섹션
+    st.subheader("🔥 나만의 어려운 코드 보관함")
+    if diffs:
+        d_cols = st.columns(min(len(diffs), 4))
+        for idx, (dc_name, dc_memo, dc_date) in enumerate(diffs):
+            with d_cols[idx % 4]:
+                st.markdown(f"""
+                <div class="vintage-card" style="border-left:4px solid #D96B27;">
+                    <h4 style="margin:0;">{dc_name}</h4>
+                    <p style="font-size:0.85rem; color:#6E5849; margin:6px 0;">{dc_memo or '메모 없음'}</p>
+                    <span style="font-size:0.75rem; color:#9A8473;">등록일: {dc_date[:10]}</span>
+                </div>
+                """, unsafe_allow_html=True)
+                b1, b2 = st.columns(2)
+                with b1:
+                    if st.button("도감 보기", key=f"hist_go_{dc_name}", use_container_width=True):
+                        navigate_to("기타 코드 도감", dc_name)
+                        st.rerun()
+                with b2:
+                    if st.button("해제", key=f"hist_rm_{dc_name}", use_container_width=True):
+                        remove_difficult_chord(dc_name)
+                        st.rerun()
+    else:
+        st.caption("아직 어려운 코드로 등록된 항목이 없습니다. 코드 도감에서 어려운 코드를 등록해 보세요.")
+
+    st.markdown("---")
+
+    if logs_df.empty:
+        st.markdown(f"""
+        <div class="vintage-card" style="text-align:center; padding:36px;">
+            {SVG_EMPTY_PICK}
+            <h4>아직 저장된 연습 일지가 없습니다.</h4>
+            <p style="color:#6E5849;">[코드 연습실]에서 타이머를 켜거나 연습 시간을 기록하면 통계 그래프가 자동으로 생성됩니다!</p>
+        </div>
+        """, unsafe_allow_html=True)
+        return
+
+    # 최근 7일 연습 시간 그래프 & 코드별 연습 시간 통계
+    g_col1, g_col2 = st.columns(2)
+
+    with g_col1:
+        st.subheader("📅 최근 7일 연습 시간 (분)")
+        today = datetime.now().date()
+        last_7_days = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+        daily_sum = logs_df.groupby("practice_date")["duration_minutes"].sum().to_dict()
+        chart_df = pd.DataFrame({
+            "날짜": [d[5:] for d in last_7_days],
+            "연습 시간(분)": [daily_sum.get(d, 0) for d in last_7_days]
+        }).set_index("날짜")
+        st.bar_chart(chart_df, color="#D96B27")
+
+    with g_col2:
+        st.subheader("🎸 코드별 누적 연습 시간 (분)")
+        chord_sum = logs_df.groupby("chord_name")["duration_minutes"].sum().sort_values(ascending=False).head(10)
+        chord_chart_df = pd.DataFrame({"연습 시간(분)": chord_sum})
+        st.bar_chart(chord_chart_df, color="#E09F3E")
+
+    st.subheader("📒 날짜별 상세 연습 일지")
+    display_df = logs_df[["practice_date", "chord_name", "duration_minutes", "bpm", "notes"]].rename(columns={
+        "practice_date": "연습 날짜",
+        "chord_name": "연습 코드",
+        "duration_minutes": "시간(분)",
+        "bpm": "BPM",
+        "notes": "연습 메모"
+    })
+    st.dataframe(display_df, hide_index=True, use_container_width=True)
+
+# ==============================================================================
+# 15. 메인 라우터 실행
+# ==============================================================================
+page = st.session_state.page
+
+if page == "홈":
+    render_home_page()
+elif page == "기타 코드 도감":
+    render_chord_encyclopedia()
+elif page == "기타 지판 학습":
+    render_fretboard_page()
+elif page == "코드 연습실":
+    render_practice_room()
+elif page == "코드 퀴즈":
+    render_quiz_page()
+elif page == "나만의 노래":
+    render_my_songs_page()
+elif page == "나의 연습 기록":
+    render_practice_history_page()
