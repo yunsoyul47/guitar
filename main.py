@@ -7,7 +7,19 @@ import io
 import wave
 import random
 import time
+import re
 from datetime import datetime, timedelta
+
+# ==============================================================================
+# 0. HTML/SVG 안전 렌더링 헬퍼 (들여쓰기로 인한 코드블록 오인 방지)
+# ==============================================================================
+def clean_html(raw_html: str) -> str:
+    """줄바꿈과 앞뒤 공백을 제거해 Streamlit Markdown이 코드블록으로 오인하지 않게 변환"""
+    lines = [line.strip() for line in raw_html.strip().splitlines() if line.strip()]
+    return " ".join(lines)
+
+def render_html(raw_html: str):
+    st.markdown(clean_html(raw_html), unsafe_allow_html=True)
 
 # ==============================================================================
 # 1. 페이지 설정 및 부티크 매거진 테마 CSS
@@ -27,7 +39,7 @@ BOUTIQUE_CSS = """
 :root {
     --bg-cream: #FBF8F3;
     --bg-sand: #F3ECE1;
-    --card-surface: rgba(255, 253, 249, 0.92);
+    --card-surface: rgba(255, 253, 249, 0.94);
     --espresso: #231710;
     --walnut: #4A3326;
     --muted-taupe: #7A6354;
@@ -37,7 +49,6 @@ BOUTIQUE_CSS = """
     --shadow-soft: 0 10px 30px -10px rgba(35, 23, 16, 0.08);
 }
 
-/* 전체 배경: 미세한 종이 질감 효과 */
 .stApp {
     background-color: var(--bg-cream);
     background-image: radial-gradient(rgba(198, 178, 153, 0.16) 1px, transparent 0);
@@ -52,13 +63,11 @@ h1, h2, h3, .editorial-serif {
     letter-spacing: -0.02em;
 }
 
-/* 사이드바: 아날로그 스튜디오 패널 느낌 */
 section[data-testid="stSidebar"] {
     background: linear-gradient(180deg, #F4ECE0 0%, #ECE1D1 100%);
     border-right: 1px solid var(--border-hairline);
 }
 
-/* 매거진 커버 히어로 배너 */
 .editorial-hero {
     background: linear-gradient(135deg, #231710 0%, #3A2519 60%, #4E3221 100%);
     color: #FBF8F3;
@@ -70,8 +79,6 @@ section[data-testid="stSidebar"] {
     justify-content: space-between;
     box-shadow: 0 18px 40px -15px rgba(35, 23, 16, 0.35);
     border: 1px solid #5C3D2B;
-    position: relative;
-    overflow: hidden;
 }
 
 .editorial-kicker {
@@ -108,16 +115,14 @@ section[data-testid="stSidebar"] {
     line-height: 1.6;
 }
 
-/* 부티크 카드 */
 .boutique-card {
     background: var(--card-surface);
-    backdrop-filter: blur(8px);
     border: 1px solid var(--border-hairline);
     border-radius: 16px;
     padding: 22px 24px;
     margin-bottom: 16px;
     box-shadow: var(--shadow-soft);
-    transition: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
+    transition: all 0.25s ease;
 }
 
 .boutique-card:hover {
@@ -135,7 +140,6 @@ section[data-testid="stSidebar"] {
     margin-bottom: 4px;
 }
 
-/* 배지 디자인 */
 .pill-copper {
     background: linear-gradient(135deg, #FDF0E6 0%, #FBE2D0 100%);
     color: #A84308;
@@ -169,7 +173,6 @@ section[data-testid="stSidebar"] {
     display: inline-block;
 }
 
-/* 버튼 고급화 */
 div.stButton > button {
     background-color: #FFFDF9;
     color: var(--espresso);
@@ -201,7 +204,6 @@ div.stButton > button[kind="primary"]:hover {
     color: #FFFFFF;
 }
 
-/* 메트릭 카드 */
 div[data-testid="stMetric"] {
     background: var(--card-surface);
     border: 1px solid var(--border-hairline);
@@ -211,108 +213,98 @@ div[data-testid="stMetric"] {
     box-shadow: var(--shadow-soft);
 }
 
-/* 오디오 플레이어 여백 및 라운딩 */
 audio {
     border-radius: 10px;
     width: 100%;
 }
 </style>
 """
-st.markdown(BOUTIQUE_CSS, unsafe_allow_html=True)
+render_html(BOUTIQUE_CSS)
 
 # ==============================================================================
-# 2. 고해상도 부티크 SVG 일러스트레이션
+# 2. 고해상도 부티크 SVG 일러스트레이션 (단일 라인 정규화)
 # ==============================================================================
-SVG_HERO_GUITAR = """
+SVG_HERO_GUITAR = clean_html("""
 <svg width="210" height="175" viewBox="0 0 240 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <radialGradient id="sunburstBody" cx="45%" cy="55%" r="55%">
-      <stop offset="0%" stop-color="#E89D42"/>
-      <stop offset="65%" stop-color="#C85A17"/>
-      <stop offset="100%" stop-color="#4E220D"/>
-    </radialGradient>
-    <linearGradient id="neckWood" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#2A1911"/>
-      <stop offset="50%" stop-color="#4A2E20"/>
-      <stop offset="100%" stop-color="#23140D"/>
-    </linearGradient>
-  </defs>
-  <!-- 은은한 후광 링 -->
-  <circle cx="135" cy="105" r="82" stroke="#D49A3A" stroke-width="1" stroke-dasharray="4 4" opacity="0.45"/>
-  <!-- 기타 바디 (기울어진 부티크 구도) -->
-  <g transform="rotate(-18 130 105)">
-    <ellipse cx="125" cy="135" rx="52" ry="44" fill="url(#sunburstBody)" stroke="#F3ECE1" stroke-width="2"/>
-    <ellipse cx="125" cy="82" rx="37" ry="32" fill="url(#sunburstBody)" stroke="#F3ECE1" stroke-width="2"/>
-    <!-- 허리 라인 보정 -->
-    <path d="M90 95 Q102 108 82 122 L168 122 Q148 108 160 95 Z" fill="#B54D12"/>
-    <!-- 로제트 & 사운드홀 -->
-    <circle cx="125" cy="106" r="21" stroke="#D49A3A" stroke-width="2.5" stroke-dasharray="3 2"/>
-    <circle cx="125" cy="106" r="16" fill="#1C110B"/>
-    <!-- 픽가드 -->
-    <path d="M141 102 C156 105, 162 124, 148 134 C139 138, 136 125, 141 102 Z" fill="#3B190E" opacity="0.85"/>
-    <!-- 브릿지 & 새들 -->
-    <rect x="105" y="148" width="40" height="9" rx="2.5" fill="#23140D"/>
-    <line x1="109" y1="151" x2="141" y2="151" stroke="#FBF8F3" stroke-width="1.8"/>
-    <!-- 넥 & 헤드스톡 -->
-    <rect x="118" y="4" width="14" height="86" fill="url(#neckWood)"/>
-    <rect x="114" y="-12" width="22" height="18" rx="3" fill="#23140D" stroke="#D49A3A" stroke-width="1.2"/>
-    <!-- 튜닝 페그 -->
-    <circle cx="111" cy="-7" r="2.5" fill="#D49A3A"/>
-    <circle cx="111" cy="-1" r="2.5" fill="#D49A3A"/>
-    <circle cx="139" cy="-7" r="2.5" fill="#D49A3A"/>
-    <circle cx="139" cy="-1" r="2.5" fill="#D49A3A"/>
-    <!-- 6개 스트링 -->
-    <line x1="120" y1="4" x2="115" y2="150" stroke="#FBF8F3" stroke-width="0.8" opacity="0.85"/>
-    <line x1="122" y1="4" x2="119" y2="150" stroke="#FBF8F3" stroke-width="0.8" opacity="0.85"/>
-    <line x1="124" y1="4" x2="123" y2="150" stroke="#FBF8F3" stroke-width="0.7" opacity="0.85"/>
-    <line x1="126" y1="4" x2="127" y2="150" stroke="#FBF8F3" stroke-width="0.7" opacity="0.85"/>
-    <line x1="128" y1="4" x2="131" y2="150" stroke="#FBF8F3" stroke-width="0.6" opacity="0.85"/>
-    <line x1="130" y1="4" x2="135" y2="150" stroke="#FBF8F3" stroke-width="0.6" opacity="0.85"/>
-  </g>
+<defs>
+<radialGradient id="sunburstBody" cx="45%" cy="55%" r="55%">
+<stop offset="0%" stop-color="#E89D42"/>
+<stop offset="65%" stop-color="#C85A17"/>
+<stop offset="100%" stop-color="#4E220D"/>
+</radialGradient>
+<linearGradient id="neckWood" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0%" stop-color="#2A1911"/>
+<stop offset="50%" stop-color="#4A2E20"/>
+<stop offset="100%" stop-color="#23140D"/>
+</linearGradient>
+</defs>
+<circle cx="135" cy="105" r="82" stroke="#D49A3A" stroke-width="1" stroke-dasharray="4 4" opacity="0.45"/>
+<g transform="rotate(-18 130 105)">
+<ellipse cx="125" cy="135" rx="52" ry="44" fill="url(#sunburstBody)" stroke="#F3ECE1" stroke-width="2"/>
+<ellipse cx="125" cy="82" rx="37" ry="32" fill="url(#sunburstBody)" stroke="#F3ECE1" stroke-width="2"/>
+<path d="M90 95 Q102 108 82 122 L168 122 Q148 108 160 95 Z" fill="#B54D12"/>
+<circle cx="125" cy="106" r="21" stroke="#D49A3A" stroke-width="2.5" stroke-dasharray="3 2"/>
+<circle cx="125" cy="106" r="16" fill="#1C110B"/>
+<path d="M141 102 C156 105, 162 124, 148 134 C139 138, 136 125, 141 102 Z" fill="#3B190E" opacity="0.85"/>
+<rect x="105" y="148" width="40" height="9" rx="2.5" fill="#23140D"/>
+<line x1="109" y1="151" x2="141" y2="151" stroke="#FBF8F3" stroke-width="1.8"/>
+<rect x="118" y="4" width="14" height="86" fill="url(#neckWood)"/>
+<rect x="114" y="-12" width="22" height="18" rx="3" fill="#23140D" stroke="#D49A3A" stroke-width="1.2"/>
+<circle cx="111" cy="-7" r="2.5" fill="#D49A3A"/>
+<circle cx="111" cy="-1" r="2.5" fill="#D49A3A"/>
+<circle cx="139" cy="-7" r="2.5" fill="#D49A3A"/>
+<circle cx="139" cy="-1" r="2.5" fill="#D49A3A"/>
+<line x1="120" y1="4" x2="115" y2="150" stroke="#FBF8F3" stroke-width="0.8" opacity="0.85"/>
+<line x1="122" y1="4" x2="119" y2="150" stroke="#FBF8F3" stroke-width="0.8" opacity="0.85"/>
+<line x1="124" y1="4" x2="123" y2="150" stroke="#FBF8F3" stroke-width="0.7" opacity="0.85"/>
+<line x1="126" y1="4" x2="127" y2="150" stroke="#FBF8F3" stroke-width="0.7" opacity="0.85"/>
+<line x1="128" y1="4" x2="131" y2="150" stroke="#FBF8F3" stroke-width="0.6" opacity="0.85"/>
+<line x1="130" y1="4" x2="135" y2="150" stroke="#FBF8F3" stroke-width="0.6" opacity="0.85"/>
+</g>
 </svg>
-"""
+""")
 
-SVG_BRAND_CREST = """
+SVG_BRAND_CREST = clean_html("""
 <svg width="72" height="72" viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <circle cx="44" cy="44" r="40" fill="#231710" stroke="#D49A3A" stroke-width="2"/>
-  <circle cx="44" cy="44" r="34" stroke="#7A6354" stroke-width="0.8" stroke-dasharray="2 2"/>
-  <rect x="33" y="18" width="22" height="36" rx="4" fill="#4A3326" stroke="#D49A3A" stroke-width="1.5"/>
-  <rect x="36" y="54" width="16" height="18" fill="#C85A17"/>
-  <circle cx="27" cy="26" r="3" fill="#D49A3A"/>
-  <circle cx="27" cy="36" r="3" fill="#D49A3A"/>
-  <circle cx="27" cy="46" r="3" fill="#D49A3A"/>
-  <circle cx="61" cy="26" r="3" fill="#D49A3A"/>
-  <circle cx="61" cy="36" r="3" fill="#D49A3A"/>
-  <circle cx="61" cy="46" r="3" fill="#D49A3A"/>
-  <line x1="39" y1="22" x2="39" y2="72" stroke="#FBF8F3" stroke-width="1"/>
-  <line x1="44" y1="22" x2="44" y2="72" stroke="#FBF8F3" stroke-width="1"/>
-  <line x1="49" y1="22" x2="49" y2="72" stroke="#FBF8F3" stroke-width="1"/>
+<circle cx="44" cy="44" r="40" fill="#231710" stroke="#D49A3A" stroke-width="2"/>
+<circle cx="44" cy="44" r="34" stroke="#7A6354" stroke-width="0.8" stroke-dasharray="2 2"/>
+<rect x="33" y="18" width="22" height="36" rx="4" fill="#4A3326" stroke="#D49A3A" stroke-width="1.5"/>
+<rect x="36" y="54" width="16" height="18" fill="#C85A17"/>
+<circle cx="27" cy="26" r="3" fill="#D49A3A"/>
+<circle cx="27" cy="36" r="3" fill="#D49A3A"/>
+<circle cx="27" cy="46" r="3" fill="#D49A3A"/>
+<circle cx="61" cy="26" r="3" fill="#D49A3A"/>
+<circle cx="61" cy="36" r="3" fill="#D49A3A"/>
+<circle cx="61" cy="46" r="3" fill="#D49A3A"/>
+<line x1="39" y1="22" x2="39" y2="72" stroke="#FBF8F3" stroke-width="1"/>
+<line x1="44" y1="22" x2="44" y2="72" stroke="#FBF8F3" stroke-width="1"/>
+<line x1="49" y1="22" x2="49" y2="72" stroke="#FBF8F3" stroke-width="1"/>
 </svg>
-"""
+""")
 
-SVG_SHEET_EMBLEM = """
+SVG_SHEET_EMBLEM = clean_html("""
 <svg width="68" height="60" viewBox="0 0 84 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="4" y="6" width="76" height="60" rx="12" fill="#FFFDF9" stroke="#E2D6C5" stroke-width="1.5"/>
-  <line x1="14" y1="22" x2="70" y2="22" stroke="#CBBBA6" stroke-width="1.2"/>
-  <line x1="14" y1="31" x2="70" y2="31" stroke="#CBBBA6" stroke-width="1.2"/>
-  <line x1="14" y1="40" x2="70" y2="40" stroke="#CBBBA6" stroke-width="1.2"/>
-  <line x1="14" y1="49" x2="70" y2="49" stroke="#CBBBA6" stroke-width="1.2"/>
-  <ellipse cx="30" cy="45" rx="5.5" ry="4" transform="rotate(-15 30 45)" fill="#C85A17"/>
-  <line x1="35" y1="44" x2="35" y2="19" stroke="#231710" stroke-width="2.2"/>
-  <ellipse cx="54" cy="36" rx="5.5" ry="4" transform="rotate(-15 54 36)" fill="#D49A3A"/>
-  <line x1="59" y1="35" x2="59" y2="14" stroke="#231710" stroke-width="2.2"/>
-  <path d="M35 19 L59 14 L59 19 L35 24 Z" fill="#231710"/>
+<rect x="4" y="6" width="76" height="60" rx="12" fill="#FFFDF9" stroke="#E2D6C5" stroke-width="1.5"/>
+<line x1="14" y1="22" x2="70" y2="22" stroke="#CBBBA6" stroke-width="1.2"/>
+<line x1="14" y1="31" x2="70" y2="31" stroke="#CBBBA6" stroke-width="1.2"/>
+<line x1="14" y1="40" x2="70" y2="40" stroke="#CBBBA6" stroke-width="1.2"/>
+<line x1="14" y1="49" x2="70" y2="49" stroke="#CBBBA6" stroke-width="1.2"/>
+<ellipse cx="30" cy="45" rx="5.5" ry="4" transform="rotate(-15 30 45)" fill="#C85A17"/>
+<line x1="35" y1="44" x2="35" y2="19" stroke="#231710" stroke-width="2.2"/>
+<ellipse cx="54" cy="36" rx="5.5" ry="4" transform="rotate(-15 54 36)" fill="#D49A3A"/>
+<line x1="59" y1="35" x2="59" y2="14" stroke="#231710" stroke-width="2.2"/>
+<path d="M35 19 L59 14 L59 19 L35 24 Z" fill="#231710"/>
 </svg>
-"""
+""")
 
-SVG_EMPTY_PICK = """
+SVG_EMPTY_PICK = clean_html("""
 <svg width="100" height="100" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M60 18 C88 18, 102 42, 92 68 C82 92, 68 104, 60 104 C52 104, 38 92, 28 68 C18 42, 32 18, 60 18 Z" fill="#F3ECE1" stroke="#4A3326" stroke-width="2.5"/>
-  <path d="M44 54 Q60 66 76 54" stroke="#C85A17" stroke-width="2.8" stroke-linecap="round" fill="none"/>
-  <circle cx="48" cy="42" r="2.8" fill="#231710"/>
-  <circle cx="72" cy="42" r="2.8" fill="#231710"/>
+<path d="M60 18 C88 18, 102 42, 92 68 C82 92, 68 104, 60 104 C52 104, 38 92, 28 68 C18 42, 32 18, 60 18 Z" fill="#F3ECE1" stroke="#4A3326" stroke-width="2.5"/>
+<path d="M44 54 Q60 66 76 54" stroke="#C85A17" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+<circle cx="48" cy="42" r="2.8" fill="#231710"/>
+<circle cx="72" cy="42" r="2.8" fill="#231710"/>
 </svg>
-"""
+""")
 
 # ==============================================================================
 # 3. 포괄적 기타 코드 데이터베이스 (CHORD_DB)
@@ -652,7 +644,7 @@ CHORD_DB = {
 }
 
 # ==============================================================================
-# 4. SQLite 데이터베이스 초기화 및 헬퍼 함수 (기존 DB 완벽 호환)
+# 4. SQLite 데이터베이스 초기화 및 헬퍼 함수
 # ==============================================================================
 DB_PATH = "guitar_lab.db"
 
@@ -794,9 +786,9 @@ def delete_song(song_id):
 FINGER_NAMES = {0: "개방/미사용", 1: "검지 (1)", 2: "중지 (2)", 3: "약지 (3)", 4: "새끼 (4)"}
 STRING_LABELS = ["6번줄 (E)", "5번줄 (A)", "4번줄 (D)", "3번줄 (G)", "2번줄 (B)", "1번줄 (e)"]
 
-def render_chord_diagram_svg(chord_data, width=270, height=325):
+def render_chord_diagram_svg(chord_data, width=270, height=325) -> str:
     """
-    로즈우드 지판 질감, 자개 인레이, 입체 마커가 적용된 고해상도 코드 다이어그램 SVG
+    로즈우드 지판 질감, 자개 인레이, 입체 마커가 적용된 고해상도 코드 다이어그램 SVG (단일 라인 반환)
     """
     frets = chord_data["frets"]
     fingers = chord_data["fingers"]
@@ -814,69 +806,60 @@ def render_chord_diagram_svg(chord_data, width=270, height=325):
     string_gap = grid_w / 5
     fret_gap = grid_h / num_frets
 
-    uid = f"diag_{chord_data['name'].replace('#','s').replace('/','_')}"
+    safe_id = re.sub(r'[^a-zA-Z0-9]', '_', chord_data['name'])
+    uid = f"d_{safe_id}_{width}"
 
-    svg = [f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg">']
-    svg.append(f"""
-    <defs>
-      <linearGradient id="rosewood_{uid}" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#3E281C"/>
-        <stop offset="50%" stop-color="#2E1D14"/>
-        <stop offset="100%" stop-color="#22140D"/>
-      </linearGradient>
-      <radialGradient id="dotGrad_{uid}" cx="35%" cy="30%" r="70%">
-        <stop offset="0%" stop-color="#F28C4B"/>
-        <stop offset="60%" stop-color="#C85A17"/>
-        <stop offset="100%" stop-color="#8C3806"/>
-      </radialGradient>
-      <linearGradient id="nutBone_{uid}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#FFFDF8"/>
-        <stop offset="100%" stop-color="#DFD3BE"/>
-      </linearGradient>
-    </defs>
-    """)
+    parts = [
+        f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg">',
+        '<defs>',
+        f'<linearGradient id="rw_{uid}" x1="0" y1="0" x2="1" y2="1">',
+        '<stop offset="0%" stop-color="#3E281C"/>',
+        '<stop offset="50%" stop-color="#2E1D14"/>',
+        '<stop offset="100%" stop-color="#22140D"/>',
+        '</linearGradient>',
+        f'<radialGradient id="dg_{uid}" cx="35%" cy="30%" r="70%">',
+        '<stop offset="0%" stop-color="#F28C4B"/>',
+        '<stop offset="60%" stop-color="#C85A17"/>',
+        '<stop offset="100%" stop-color="#8C3806"/>',
+        '</radialGradient>',
+        f'<linearGradient id="nb_{uid}" x1="0" y1="0" x2="0" y2="1">',
+        '<stop offset="0%" stop-color="#FFFDF8"/>',
+        '<stop offset="100%" stop-color="#DFD3BE"/>',
+        '</linearGradient>',
+        '</defs>',
+        f'<rect x="3" y="3" width="{width-6}" height="{height-6}" rx="16" fill="#FFFDF9" stroke="#DFD3C3" stroke-width="1.8"/>',
+        f'<rect x="8" y="8" width="{width-16}" height="{height-16}" rx="12" fill="none" stroke="#EFE6D8" stroke-width="1"/>',
+        f'<rect x="{margin_x - 6}" y="{margin_top}" width="{grid_w + 12}" height="{grid_h}" rx="4" fill="url(#rw_{uid})"/>'
+    ]
 
-    # 외부 프리미엄 카드 프레임
-    svg.append(f'<rect x="3" y="3" width="{width-6}" height="{height-6}" rx="16" fill="#FFFDF9" stroke="#DFD3C3" stroke-width="1.8"/>')
-    svg.append(f'<rect x="8" y="8" width="{width-16}" height="{height-16}" rx="12" fill="none" stroke="#EFE6D8" stroke-width="1"/>')
-
-    # 로즈우드 지판 배경
-    svg.append(f'<rect x="{margin_x - 6}" y="{margin_top}" width="{grid_w + 12}" height="{grid_h}" rx="4" fill="url(#rosewood_{uid})"/>')
-
-    # 시작 프렛 번호 표기
     if start_fret > 1:
-        svg.append(f'<text x="14" y="{margin_top + fret_gap*0.65}" font-family="Playfair Display, serif" font-size="14" font-weight="800" fill="#C85A17">{start_fret}fr</text>')
+        parts.append(f'<text x="14" y="{margin_top + fret_gap*0.65}" font-family="Playfair Display, serif" font-size="14" font-weight="800" fill="#C85A17">{start_fret}fr</text>')
 
-    # 자개 포지션 마커 (3, 5, 7, 9프렛 위치 표시)
     for rel_f in range(1, num_frets + 1):
         actual_f = start_fret + rel_f - 1
         if actual_f in [3, 5, 7, 9]:
             y_inlay = margin_top + (rel_f - 0.5) * fret_gap
-            svg.append(f'<circle cx="{margin_x + grid_w/2}" cy="{y_inlay}" r="5.5" fill="#F3ECE1" opacity="0.22"/>')
+            parts.append(f'<circle cx="{margin_x + grid_w/2}" cy="{y_inlay}" r="5.5" fill="#F3ECE1" opacity="0.22"/>')
 
-    # 가로 프렛 와이어 (금속 질감)
     for f in range(1, num_frets + 1):
         y = margin_top + f * fret_gap
-        svg.append(f'<line x1="{margin_x - 5}" y1="{y}" x2="{margin_x + grid_w + 5}" y2="{y}" stroke="#B8A99A" stroke-width="2"/>')
-        svg.append(f'<line x1="{margin_x - 5}" y1="{y-0.8}" x2="{margin_x + grid_w + 5}" y2="{y-0.8}" stroke="#EFE7DC" stroke-width="0.7"/>')
+        parts.append(f'<line x1="{margin_x - 5}" y1="{y}" x2="{margin_x + grid_w + 5}" y2="{y}" stroke="#B8A99A" stroke-width="2"/>')
+        parts.append(f'<line x1="{margin_x - 5}" y1="{y-0.8}" x2="{margin_x + grid_w + 5}" y2="{y-0.8}" stroke="#EFE7DC" stroke-width="0.7"/>')
 
-    # 상단 본 너트(Bone Nut)
     if start_fret == 1:
-        svg.append(f'<rect x="{margin_x - 6}" y="{margin_top - 5}" width="{grid_w + 12}" height="7" rx="2" fill="url(#nutBone_{uid})" stroke="#4A3326" stroke-width="1"/>')
+        parts.append(f'<rect x="{margin_x - 6}" y="{margin_top - 5}" width="{grid_w + 12}" height="7" rx="2" fill="url(#nb_{uid})" stroke="#4A3326" stroke-width="1"/>')
     else:
-        svg.append(f'<line x1="{margin_x - 5}" y1="{margin_top}" x2="{margin_x + grid_w + 5}" y2="{margin_top}" stroke="#B8A99A" stroke-width="2.2"/>')
+        parts.append(f'<line x1="{margin_x - 5}" y1="{margin_top}" x2="{margin_x + grid_w + 5}" y2="{margin_top}" stroke="#B8A99A" stroke-width="2.2"/>')
 
-    # 세로 6개 기타 줄 (브론즈 권선 색감 차등)
     string_widths = [2.8, 2.3, 1.9, 1.5, 1.2, 0.9]
     string_colors = ["#D9A86C", "#DFB37B", "#E4BE8C", "#EAD0A8", "#F4EFE6", "#F9F6F0"]
     short_names = ["E", "A", "D", "G", "B", "e"]
 
     for s in range(6):
         x = margin_x + s * string_gap
-        svg.append(f'<line x1="{x}" y1="{margin_top}" x2="{x}" y2="{margin_top + grid_h}" stroke="{string_colors[s]}" stroke-width="{string_widths[s]}"/>')
-        svg.append(f'<text x="{x}" y="{margin_top + grid_h + 23}" font-family="Playfair Display, serif" font-size="13" font-weight="700" text-anchor="middle" fill="#4A3326">{short_names[s]}</text>')
+        parts.append(f'<line x1="{x}" y1="{margin_top}" x2="{x}" y2="{margin_top + grid_h}" stroke="{string_colors[s]}" stroke-width="{string_widths[s]}"/>')
+        parts.append(f'<text x="{x}" y="{margin_top + grid_h + 23}" font-family="Playfair Display, serif" font-size="13" font-weight="700" text-anchor="middle" fill="#4A3326">{short_names[s]}</text>')
 
-    # 바레(Barre) 코드 아치 바 렌더링
     one_finger_strings = [i for i, (fr, fn) in enumerate(zip(frets, fingers)) if fn == 1 and fr > 0]
     if len(one_finger_strings) >= 2:
         barre_fret = frets[one_finger_strings[0]]
@@ -886,33 +869,32 @@ def render_chord_diagram_svg(chord_data, width=270, height=325):
                 y_barre = margin_top + (rel_f - 0.5) * fret_gap
                 x_start = margin_x + min(one_finger_strings) * string_gap
                 x_end = margin_x + max(one_finger_strings) * string_gap
-                svg.append(f'<line x1="{x_start}" y1="{y_barre}" x2="{x_end}" y2="{y_barre}" stroke="url(#dotGrad_{uid})" stroke-width="20" stroke-linecap="round" opacity="0.92"/>')
+                parts.append(f'<line x1="{x_start}" y1="{y_barre}" x2="{x_end}" y2="{y_barre}" stroke="url(#dg_{uid})" stroke-width="20" stroke-linecap="round" opacity="0.92"/>')
 
-    # 상단 X(뮤트), O(개방현) 및 손가락 마커
     for s in range(6):
         x = margin_x + s * string_gap
         fr = frets[s]
         fn = fingers[s]
 
         if fr == -1:
-            svg.append(f'<text x="{x}" y="{margin_top - 16}" font-size="15" font-weight="800" text-anchor="middle" fill="#B5493A">✕</text>')
+            parts.append(f'<text x="{x}" y="{margin_top - 16}" font-size="15" font-weight="800" text-anchor="middle" fill="#B5493A">✕</text>')
         elif fr == 0:
-            svg.append(f'<circle cx="{x}" cy="{margin_top - 21}" r="6.2" fill="none" stroke="#C85A17" stroke-width="2.2"/>')
+            parts.append(f'<circle cx="{x}" cy="{margin_top - 21}" r="6.2" fill="none" stroke="#C85A17" stroke-width="2.2"/>')
         else:
             rel_f = fr - start_fret + 1
             if 1 <= rel_f <= num_frets:
                 y = margin_top + (rel_f - 0.5) * fret_gap
-                svg.append(f'<circle cx="{x}" cy="{y+1.5}" r="12" fill="#140B06" opacity="0.45"/>')
-                svg.append(f'<circle cx="{x}" cy="{y}" r="12" fill="url(#dotGrad_{uid})" stroke="#FFFDF9" stroke-width="1.6"/>')
+                parts.append(f'<circle cx="{x}" cy="{y+1.5}" r="12" fill="#140B06" opacity="0.45"/>')
+                parts.append(f'<circle cx="{x}" cy="{y}" r="12" fill="url(#dg_{uid})" stroke="#FFFDF9" stroke-width="1.6"/>')
                 if fn > 0:
-                    svg.append(f'<text x="{x}" y="{y + 4.2}" font-size="11.5" font-weight="800" text-anchor="middle" fill="#FFFFFF">{fn}</text>')
+                    parts.append(f'<text x="{x}" y="{y + 4.2}" font-size="11.5" font-weight="800" text-anchor="middle" fill="#FFFFFF">{fn}</text>')
 
-    svg.append('</svg>')
-    return "\n".join(svg)
+    parts.append('</svg>')
+    return "".join(parts)
 
-def render_full_fretboard_svg(selected_positions, target_pitch_classes, width=960, height=225):
+def render_full_fretboard_svg(selected_positions, target_pitch_classes, width=960, height=225) -> str:
     """
-    지판 학습실 상단에 표시되는 리얼 로즈우드 12프렛 SVG 넥 시각화
+    지판 학습실 상단에 표시되는 리얼 로즈우드 12프렛 SVG 넥 시각화 (단일 라인 반환)
     """
     margin_l = 52
     margin_r = 24
@@ -922,7 +904,6 @@ def render_full_fretboard_svg(selected_positions, target_pitch_classes, width=96
     board_h = height - margin_t - margin_b
     num_frets = 12
 
-    # 프렛 간격 (실제 기타처럼 고프렛으로 갈수록 미세하게 좁아지는 비율 적용)
     ratios = [0.95 ** i for i in range(num_frets)]
     total_r = sum(ratios)
     fret_x = [margin_l]
@@ -931,49 +912,43 @@ def render_full_fretboard_svg(selected_positions, target_pitch_classes, width=96
         acc += board_w * (r / total_r)
         fret_x.append(acc)
 
-    string_y = [margin_t + i * (board_h / 5) for i in range(6)]  # 위(1번줄 e) -> 아래(6번줄 E)
+    string_y = [margin_t + i * (board_h / 5) for i in range(6)]
     display_to_string_idx = [5, 4, 3, 2, 1, 0]
     string_labels = ["1e", "2B", "3G", "4D", "5A", "6E"]
 
-    svg = [f'<svg width="100%" viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg">']
-    svg.append("""
-    <defs>
-      <linearGradient id="fbWood" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#3B2519"/>
-        <stop offset="50%" stop-color="#2A1910"/>
-        <stop offset="100%" stop-color="#1E110B"/>
-      </linearGradient>
-    </defs>
-    """)
-    # 전체 프레임 & 우드 지판
-    svg.append(f'<rect x="2" y="2" width="{width-4}" height="{height-4}" rx="16" fill="#FFFDF9" stroke="#E2D6C5" stroke-width="1.5"/>')
-    svg.append(f'<rect x="{margin_l}" y="{margin_t - 10}" width="{board_w}" height="{board_h + 20}" rx="6" fill="url(#fbWood)"/>')
+    parts = [
+        f'<svg width="100%" viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg">',
+        '<defs>',
+        '<linearGradient id="fbWood" x1="0" y1="0" x2="0" y2="1">',
+        '<stop offset="0%" stop-color="#3B2519"/>',
+        '<stop offset="50%" stop-color="#2A1910"/>',
+        '<stop offset="100%" stop-color="#1E110B"/>',
+        '</linearGradient>',
+        '</defs>',
+        f'<rect x="2" y="2" width="{width-4}" height="{height-4}" rx="16" fill="#FFFDF9" stroke="#E2D6C5" stroke-width="1.5"/>',
+        f'<rect x="{margin_l}" y="{margin_t - 10}" width="{board_w}" height="{board_h + 20}" rx="6" fill="url(#fbWood)"/>',
+        f'<rect x="{margin_l - 6}" y="{margin_t - 10}" width="7" height="{board_h + 20}" rx="2" fill="#FBF8F3" stroke="#4A3326" stroke-width="1.2"/>'
+    ]
 
-    # 본 너트
-    svg.append(f'<rect x="{margin_l - 6}" y="{margin_t - 10}" width="7" height="{board_h + 20}" rx="2" fill="#FBF8F3" stroke="#4A3326" stroke-width="1.2"/>')
-
-    # 프렛 바 & 프렛 번호 & 자개 인레이
     inlay_frets = [3, 5, 7, 9, 12]
     for f in range(1, num_frets + 1):
         x = fret_x[f]
         mid_x = (fret_x[f - 1] + fret_x[f]) / 2
-        svg.append(f'<line x1="{x}" y1="{margin_t - 10}" x2="{x}" y2="{margin_t + board_h + 10}" stroke="#C7B8A6" stroke-width="2"/>')
-        svg.append(f'<text x="{mid_x}" y="{height - 10}" font-family="Playfair Display, serif" font-size="12" font-weight="700" text-anchor="middle" fill="#6E5849">{f}</text>')
+        parts.append(f'<line x1="{x}" y1="{margin_t - 10}" x2="{x}" y2="{margin_t + board_h + 10}" stroke="#C7B8A6" stroke-width="2"/>')
+        parts.append(f'<text x="{mid_x}" y="{height - 10}" font-family="Playfair Display, serif" font-size="12" font-weight="700" text-anchor="middle" fill="#6E5849">{f}</text>')
 
         if f in inlay_frets:
             if f == 12:
-                svg.append(f'<circle cx="{mid_x}" cy="{margin_t + board_h*0.3}" r="5.5" fill="#F3ECE1" opacity="0.35"/>')
-                svg.append(f'<circle cx="{mid_x}" cy="{margin_t + board_h*0.7}" r="5.5" fill="#F3ECE1" opacity="0.35"/>')
+                parts.append(f'<circle cx="{mid_x}" cy="{margin_t + board_h*0.3}" r="5.5" fill="#F3ECE1" opacity="0.35"/>')
+                parts.append(f'<circle cx="{mid_x}" cy="{margin_t + board_h*0.7}" r="5.5" fill="#F3ECE1" opacity="0.35"/>')
             else:
-                svg.append(f'<circle cx="{mid_x}" cy="{margin_t + board_h*0.5}" r="6" fill="#F3ECE1" opacity="0.35"/>')
+                parts.append(f'<circle cx="{mid_x}" cy="{margin_t + board_h*0.5}" r="6" fill="#F3ECE1" opacity="0.35"/>')
 
-    # 6개 줄
     widths = [1.0, 1.3, 1.6, 2.0, 2.4, 2.9]
     for row_i, y in enumerate(string_y):
-        svg.append(f'<line x1="{margin_l - 6}" y1="{y}" x2="{margin_l + board_w}" y2="{y}" stroke="#E6D2B5" stroke-width="{widths[row_i]}" opacity="0.9"/>')
-        svg.append(f'<text x="24" y="{y + 4}" font-family="Playfair Display, serif" font-size="12" font-weight="800" text-anchor="middle" fill="#4A3326">{string_labels[row_i]}</text>')
+        parts.append(f'<line x1="{margin_l - 6}" y1="{y}" x2="{margin_l + board_w}" y2="{y}" stroke="#E6D2B5" stroke-width="{widths[row_i]}" opacity="0.9"/>')
+        parts.append(f'<text x="24" y="{y + 4}" font-family="Playfair Display, serif" font-size="12" font-weight="800" text-anchor="middle" fill="#4A3326">{string_labels[row_i]}</text>')
 
-    # 코드 구성음 & 사용자 선택 음 하이라이트 점
     for row_i, s_idx in enumerate(display_to_string_idx):
         y = string_y[row_i]
         for f in range(13):
@@ -983,14 +958,14 @@ def render_full_fretboard_svg(selected_positions, target_pitch_classes, width=96
             is_tone = pc in target_pitch_classes
 
             if is_sel:
-                svg.append(f'<circle cx="{cx}" cy="{y}" r="11" fill="#C85A17" stroke="#FFFDF9" stroke-width="2"/>')
-                svg.append(f'<text x="{cx}" y="{y + 3.8}" font-size="10" font-weight="800" text-anchor="middle" fill="#FFFFFF">{pc}</text>')
+                parts.append(f'<circle cx="{cx}" cy="{y}" r="11" fill="#C85A17" stroke="#FFFDF9" stroke-width="2"/>')
+                parts.append(f'<text x="{cx}" y="{y + 3.8}" font-size="10" font-weight="800" text-anchor="middle" fill="#FFFFFF">{pc}</text>')
             elif is_tone:
-                svg.append(f'<circle cx="{cx}" cy="{y}" r="10" fill="#D49A3A" stroke="#231710" stroke-width="1.5"/>')
-                svg.append(f'<text x="{cx}" y="{y + 3.5}" font-size="9.5" font-weight="800" text-anchor="middle" fill="#231710">{pc}</text>')
+                parts.append(f'<circle cx="{cx}" cy="{y}" r="10" fill="#D49A3A" stroke="#231710" stroke-width="1.5"/>')
+                parts.append(f'<text x="{cx}" y="{y + 3.5}" font-size="9.5" font-weight="800" text-anchor="middle" fill="#231710">{pc}</text>')
 
-    svg.append('</svg>')
-    return "\n".join(svg)
+    parts.append('</svg>')
+    return "".join(parts)
 
 # --- Karplus-Strong 물리 모델링 어쿠스틱 기타 사운드 엔진 ---
 OPEN_STRING_FREQS = [82.41, 110.00, 146.83, 196.00, 246.94, 329.63]
@@ -1007,7 +982,6 @@ def karplus_strong_string(freq, duration=1.6, sample_rate=22050, decay=0.996):
     """실제 기타 현의 공명을 모사하는 Karplus-Strong 물리 모델링 합성"""
     n_samples = int(duration * sample_rate)
     period = max(2, int(round(sample_rate / freq)))
-    # 초기 플럭 노이즈 (부드러운 톤을 위해 저역 통과 필터 1회 적용)
     rng = np.random.default_rng(int(freq * 100))
     noise = rng.uniform(-1.0, 1.0, period).astype(np.float32)
     noise = 0.5 * (noise + np.roll(noise, 1))
@@ -1021,7 +995,6 @@ def karplus_strong_string(freq, duration=1.6, sample_rate=22050, decay=0.996):
         buf[idx] = decay * 0.5 * (buf[idx] + buf[next_idx])
         idx = next_idx
 
-    # 바디 공명 감쇠 엔벨로프
     t = np.linspace(0, duration, n_samples, endpoint=False)
     out *= np.exp(-1.1 * t)
     return out
@@ -1069,7 +1042,6 @@ def generate_metronome_bar_audio(bpm, beats=4):
         start = int(b * beat_dur * sr)
         click_len = int(0.04 * sr)
         t = np.linspace(0, 0.04, click_len, endpoint=False)
-        # 우드블록 느낌의 따뜻한 클릭음
         freq = 1046.5 if b == 0 else 784.0
         click = (0.7 * np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(2 * np.pi * freq * 1.5 * t)) * np.exp(-75 * t)
         end = min(total_samples, start + click_len)
@@ -1137,9 +1109,9 @@ MENU_ITEMS = [
 ]
 
 with st.sidebar:
-    st.markdown(f"<div style='text-align:center; padding-top:10px;'>{SVG_BRAND_CREST}</div>", unsafe_allow_html=True)
-    st.markdown("<h2 style='text-align:center; margin:6px 0 0 0; font-size:1.55rem;'>GUITAR LAB</h2>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align:center; font-family:Cormorant Garamond, serif; font-style:italic; color:#7A6354; font-size:0.98rem; margin-bottom:20px;'>Boutique Acoustic Archive</p>", unsafe_allow_html=True)
+    render_html(f"<div style='text-align:center; padding-top:10px;'>{SVG_BRAND_CREST}</div>")
+    render_html("<h2 style='text-align:center; margin:6px 0 0 0; font-size:1.55rem;'>GUITAR LAB</h2>")
+    render_html("<p style='text-align:center; font-family:Cormorant Garamond, serif; font-style:italic; color:#7A6354; font-size:0.98rem; margin-bottom:20px;'>Boutique Acoustic Archive</p>")
 
     for key, label in MENU_ITEMS:
         btn_type = "primary" if st.session_state.page == key else "secondary"
@@ -1150,7 +1122,7 @@ with st.sidebar:
     st.markdown("---")
     favs = get_favorites()
     diffs = get_difficult_chords()
-    st.markdown(f"""
+    render_html(f"""
     <div style="background:#FFFDF9; border:1px solid #E2D6C5; border-radius:12px; padding:12px 14px; font-size:0.86rem;">
         <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
             <span style="color:#7A6354;">⭐ 즐겨찾기 코드</span>
@@ -1161,13 +1133,13 @@ with st.sidebar:
             <b style="color:#231710;">{len(diffs)}개</b>
         </div>
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
 # ==============================================================================
 # 8. 페이지 1: 매거진 홈
 # ==============================================================================
 def render_home_page():
-    st.markdown(f"""
+    render_html(f"""
     <div class="editorial-hero">
         <div>
             <div class="editorial-kicker">VOL. 01 • VINTAGE GUITAR & CHORD ENCYCLOPEDIA</div>
@@ -1180,7 +1152,7 @@ def render_home_page():
         </div>
         <div>{SVG_HERO_GUITAR}</div>
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
     st.subheader("🧭 Studio Sections")
     cards = [
@@ -1196,13 +1168,13 @@ def render_home_page():
         cols = st.columns(3)
         for idx, (page_key, kicker, title, desc) in enumerate(cards[row_start:row_start + 3]):
             with cols[idx]:
-                st.markdown(f"""
+                render_html(f"""
                 <div class="boutique-card" style="min-height:148px;">
                     <div class="card-index">{kicker}</div>
                     <h4 style="margin:0 0 8px 0; font-size:1.15rem;">{title}</h4>
                     <p style="font-size:0.88rem; color:#7A6354; margin:0; line-height:1.5;">{desc}</p>
                 </div>
-                """, unsafe_allow_html=True)
+                """)
                 if st.button(f"{title} 입장 →", key=f"home_card_{page_key}", use_container_width=True):
                     navigate_to(page_key)
                     st.rerun()
@@ -1220,11 +1192,11 @@ def render_home_page():
         st.subheader("✨ Chord of the Day")
         c_left, c_right = st.columns([1, 1.05])
         with c_left:
-            st.markdown(render_chord_diagram_svg(today_chord, width=205, height=245), unsafe_allow_html=True)
+            render_html(render_chord_diagram_svg(today_chord, width=205, height=245))
         with c_right:
-            st.markdown(f"<h3 style='margin-top:0;'>{today_chord['name']}</h3>", unsafe_allow_html=True)
+            render_html(f"<h3 style='margin-top:0;'>{today_chord['name']}</h3>")
             st.caption(today_chord["full_name"])
-            st.markdown(f"<span class='pill-copper'>{today_chord['category']}</span> <span class='pill-gold'>{today_chord['difficulty']}</span>", unsafe_allow_html=True)
+            render_html(f"<span class='pill-copper'>{today_chord['category']}</span> <span class='pill-gold'>{today_chord['difficulty']}</span>")
             st.write("")
             st.write(f"**구성음:** {', '.join(today_chord['notes'])}")
             st.caption(today_chord["description"])
@@ -1261,7 +1233,7 @@ def render_home_page():
         else:
             st.caption("도감에서 자주 쓰는 코드를 즐겨찾기에 등록해 보세요.")
 
-        st.markdown("<div style='margin-top:16px;'><b>🔥 나만의 어려운 코드</b></div>", unsafe_allow_html=True)
+        render_html("<div style='margin-top:16px;'><b>🔥 나만의 어려운 코드</b></div>")
         if diffs:
             for dc_name, dc_memo, _ in diffs[:4]:
                 short_m = f" · {dc_memo[:10]}.." if len(dc_memo) > 10 else (f" · {dc_memo}" if dc_memo else "")
@@ -1275,7 +1247,7 @@ def render_home_page():
 # 9. 페이지 2: 핵심 기능 — 기타 코드 도감
 # ==============================================================================
 def render_chord_encyclopedia():
-    st.markdown(f"""
+    render_html(f"""
     <div style="display:flex; align-items:center; gap:16px; margin-bottom:14px;">
         {SVG_BRAND_CREST}
         <div>
@@ -1284,7 +1256,7 @@ def render_chord_encyclopedia():
             <p style="color:#7A6354; margin:2px 0 0 0;">로즈우드 다이어그램과 물리 모델링 어쿠스틱 사운드로 코드를 정확히 익혀보세요.</p>
         </div>
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
     f_col1, f_col2, f_col3, f_col4 = st.columns([1.5, 1.4, 1.1, 1.2])
     with f_col1:
@@ -1322,13 +1294,13 @@ def render_chord_encyclopedia():
     st.markdown(f"**검색 결과:** 총 `{len(filtered_keys)}개` 코드")
 
     if not filtered_keys:
-        st.markdown(f"""
+        render_html(f"""
         <div class="boutique-card" style="text-align:center; padding:36px;">
             {SVG_EMPTY_PICK}
             <h4>조건에 일치하는 코드가 없습니다.</h4>
             <p style="color:#7A6354;">검색어나 필터 조건을 변경해 다시 찾아보세요.</p>
         </div>
-        """, unsafe_allow_html=True)
+        """)
         return
 
     if st.session_state.selected_chord not in filtered_keys:
@@ -1354,11 +1326,11 @@ def render_chord_encyclopedia():
     left_col, right_col = st.columns([1.05, 1.55])
 
     with left_col:
-        st.markdown(f"""
+        render_html(f"""
         <div style="text-align:center;">
             {render_chord_diagram_svg(chord, width=295, height=350)}
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
         st.caption("🔊 실제 현의 공명을 시뮬레이션한 어쿠스틱 사운드")
         audio_bytes = generate_chord_audio(chord["frets"])
@@ -1389,7 +1361,7 @@ def render_chord_encyclopedia():
                 st.rerun()
 
     with right_col:
-        st.markdown(f"""
+        render_html(f"""
         <div class="boutique-card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
                 <h2 style="margin:0; font-size:2.4rem;">{chord['name']} <span style="font-family:'Cormorant Garamond', serif; font-style:italic; font-size:1.4rem; color:#7A6354; font-weight:600;">({chord['full_name']})</span></h2>
@@ -1400,13 +1372,13 @@ def render_chord_encyclopedia():
             </div>
             <p style="margin-top:14px; font-size:1.02rem; line-height:1.65; color:#231710;">{chord['description']}</p>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
         m_col1, m_col2 = st.columns(2)
         with m_col1:
             st.markdown("#### 🎼 구성음 (Chord Tones)")
             notes_html = " ".join([f"<span class='pill-espresso' style='margin-right:6px;'>{n}</span>" for n in chord["notes"]])
-            st.markdown(notes_html, unsafe_allow_html=True)
+            render_html(notes_html)
 
         with m_col2:
             st.markdown("#### 🔄 비슷한 대체 코드")
@@ -1419,7 +1391,7 @@ def render_chord_encyclopedia():
                             navigate_to("기타 코드 도감", clean_alt)
                             st.rerun()
                     else:
-                        st.markdown(f"<span class='pill-gold'>{alt}</span>", unsafe_allow_html=True)
+                        render_html(f"<span class='pill-gold'>{alt}</span>")
 
         st.markdown("")
         st.markdown("#### 🖐️ 6개 줄 운지 위치 및 손가락 가이드")
@@ -1443,12 +1415,12 @@ def render_chord_encyclopedia():
             })
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
-        st.markdown(f"""
+        render_html(f"""
         <div class="boutique-card" style="background:linear-gradient(135deg, #FDF7EE 0%, #FAF0E1 100%); border-left:5px solid #C85A17;">
             <h4 style="margin:0 0 6px 0; color:#C85A17;">💡 Luthiers & Teachers Note (연습 주의점)</h4>
             <p style="margin:0; color:#231710; line-height:1.65;">{chord['tip']}</p>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
 # ==============================================================================
 # 10. 페이지 3: 기타 지판 학습실 (리얼 우드 12프렛 시각화 + 클릭 연주)
@@ -1480,8 +1452,7 @@ def render_fretboard_page():
             target_pitch_classes.add(flat_map.get(pc, pc))
         st.info(f"**{highlight_chord} 코드 구성음 강조 중:** {', '.join(raw_notes)} (금색 마커로 표시됩니다)")
 
-    # 상단 고해상도 로즈우드 SVG 지판 렌더링
-    st.markdown(render_full_fretboard_svg(st.session_state.fretboard_selected, target_pitch_classes), unsafe_allow_html=True)
+    render_html(render_full_fretboard_svg(st.session_state.fretboard_selected, target_pitch_classes))
     st.write("")
 
     st.markdown("#### 🎼 인터랙티브 프렛 패드 (클릭 시 즉시 발현)")
@@ -1489,14 +1460,16 @@ def render_fretboard_page():
     header_cols[0].markdown("**줄 \\ 프렛**")
     for f in range(13):
         dot_mark = " ●" if f in [3, 5, 7, 9] else (" ●●" if f == 12 else "")
-        header_cols[f + 1].markdown(f"<div style='text-align:center; font-weight:700; color:#7A6354; font-size:0.85rem;'>{f}fr{dot_mark}</div>", unsafe_allow_html=True)
+        with header_cols[f + 1]:
+            render_html(f"<div style='text-align:center; font-weight:700; color:#7A6354; font-size:0.85rem;'>{f}fr{dot_mark}</div>")
 
     display_order = [5, 4, 3, 2, 1, 0]
     string_short = ["6번 E", "5번 A", "4번 D", "3번 G", "2번 B", "1번 e"]
 
     for s_idx in display_order:
         cols = st.columns([1.1] + [1] * 13)
-        cols[0].markdown(f"<div style='padding-top:6px; font-weight:700; font-size:0.88rem;'>{string_short[s_idx]}</div>", unsafe_allow_html=True)
+        with cols[0]:
+            render_html(f"<div style='padding-top:6px; font-weight:700; font-size:0.88rem;'>{string_short[s_idx]}</div>")
         for f in range(13):
             full_note, pitch_class = get_note_name(s_idx, f)
             is_selected = (s_idx, f) in st.session_state.fretboard_selected
@@ -1649,7 +1622,7 @@ def render_visual_metronome_widget(bpm, beats):
     components.html(html_code, height=112)
 
 def render_practice_room():
-    st.markdown(f"""
+    render_html(f"""
     <div style="display:flex; align-items:center; gap:16px; margin-bottom:14px;">
         {SVG_SHEET_EMBLEM}
         <div>
@@ -1658,7 +1631,7 @@ def render_practice_room():
             <p style="color:#7A6354; margin:2px 0 0 0;">아날로그 펄스 메트로놈에 맞춰 코드 전환을 연습하고 연습 시간을 일지에 기록하세요.</p>
         </div>
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
     m_col1, m_col2, m_col3 = st.columns([1.25, 1.2, 1])
 
@@ -1730,7 +1703,7 @@ def render_practice_room():
                 flow_badges.append(f"<span class='pill-copper' style='font-size:1.1rem; padding:6px 15px;'>▶ {pc}</span>")
             else:
                 flow_badges.append(f"<span class='pill-espresso' style='font-size:0.98rem;'>{pc}</span>")
-        st.markdown(f"<div style='text-align:center; padding-top:4px;'>{' → '.join(flow_badges)}</div>", unsafe_allow_html=True)
+        render_html(f"<div style='text-align:center; padding-top:4px;'>{' → '.join(flow_badges)}</div>")
     with step_cols[2]:
         if st.button("다음 코드 ▶", use_container_width=True, type="primary"):
             st.session_state.practice_step = (st.session_state.practice_step + 1) % len(prog_chords)
@@ -1742,9 +1715,9 @@ def render_practice_room():
         with diag_cols[idx]:
             is_active = (idx == (st.session_state.practice_step % len(prog_chords)))
             border_style = "border: 2.5px solid #C85A17; background:#FFFDF9;" if is_active else ""
-            st.markdown(f"<div class='boutique-card' style='text-align:center; padding:12px; {border_style}'><h4 style='margin:0;'>{idx+1}. {cname}</h4></div>", unsafe_allow_html=True)
+            render_html(f"<div class='boutique-card' style='text-align:center; padding:12px; {border_style}'><h4 style='margin:0;'>{idx+1}. {cname}</h4></div>")
             if cname in CHORD_DB:
-                st.markdown(render_chord_diagram_svg(CHORD_DB[cname], width=215, height=260), unsafe_allow_html=True)
+                render_html(f"<div style='text-align:center;'>{render_chord_diagram_svg(CHORD_DB[cname], width=215, height=260)}</div>")
                 st.audio(generate_chord_audio(CHORD_DB[cname]["frets"]), format="audio/wav")
             else:
                 st.warning(f"'{cname}' 코드는 도감에 등록되지 않은 코드입니다.")
@@ -1808,16 +1781,15 @@ def render_quiz_page():
         total = len(qs["questions"])
         score = qs["score"]
         acc = round((score / total) * 100) if total > 0 else 0
-        st.markdown(f"""
+        msg = "훌륭합니다! 코드 다이어그램을 완벽하게 읽어내고 계시네요." if acc >= 80 else "좋아요! 헷갈렸던 코드는 코드 도감에서 다시 한 번 소리 들어보며 익혀보세요."
+        render_html(f"""
         <div class="boutique-card" style="text-align:center; padding:40px;">
             <div style="color:#C85A17; font-weight:700; letter-spacing:2px;">QUIZ SESSION COMPLETE</div>
             <h2 style="margin-top:6px;">🎉 퀴즈 완료!</h2>
             <h1 style="color:#C85A17 !important; font-size:3.2rem; margin:10px 0;">{score} / {total}점 ({acc}%)</h1>
-            <p style="font-size:1.05rem; color:#7A6354;">
-                {"훌륭합니다! 코드 다이어그램을 완벽하게 읽어내고 계시네요." if acc >= 80 else "좋아요! 헷갈렸던 코드는 코드 도감에서 다시 한 번 소리 들어보며 익혀보세요."}
-            </p>
+            <p style="font-size:1.05rem; color:#7A6354;">{msg}</p>
         </div>
-        """, unsafe_allow_html=True)
+        """)
         if st.button("다시 풀기 🔁", type="primary"):
             st.session_state.quiz_state["questions"] = []
             st.rerun()
@@ -1832,7 +1804,7 @@ def render_quiz_page():
         st.subheader("Q. 아래 기타 코드 다이어그램이 나타내는 코드 이름은 무엇일까요?")
         q_col1, q_col2 = st.columns([1, 1.3])
         with q_col1:
-            st.markdown(render_chord_diagram_svg(target_chord, width=265, height=320), unsafe_allow_html=True)
+            render_html(f"<div style='text-align:center;'>{render_chord_diagram_svg(target_chord, width=265, height=320)}</div>")
         with q_col2:
             st.write("보기 중 정답을 선택하세요:")
             for opt in cur_q["options"]:
@@ -1849,7 +1821,7 @@ def render_quiz_page():
         for idx, opt in enumerate(cur_q["options"]):
             with opt_cols[idx]:
                 st.markdown(f"**보기 {idx + 1}**")
-                st.markdown(render_chord_diagram_svg(CHORD_DB[opt], width=205, height=250), unsafe_allow_html=True)
+                render_html(f"<div style='text-align:center;'>{render_chord_diagram_svg(CHORD_DB[opt], width=205, height=250)}</div>")
                 if st.button(f"보기 {idx + 1} 선택", key=f"q_diag_{qs['q_idx']}_{opt}", disabled=qs["answered"], use_container_width=True):
                     qs["answered"] = True
                     qs["user_choice"] = opt
@@ -1902,19 +1874,19 @@ def render_my_songs_page():
     songs_df = get_songs()
 
     if songs_df.empty:
-        st.markdown(f"""
+        render_html(f"""
         <div class="boutique-card" style="text-align:center; padding:36px;">
             {SVG_EMPTY_PICK}
             <h4>아직 등록된 연습곡이 없습니다.</h4>
             <p style="color:#7A6354;">위 입력창에서 좋아하는 곡의 코드 진행을 추가해 보세요!</p>
         </div>
-        """, unsafe_allow_html=True)
+        """)
         return
 
     for _, row in songs_df.iterrows():
         is_done = row["completed"] == 1
         status_badge = "<span class='pill-copper'>✅ 연습 완료</span>" if is_done else "<span class='pill-gold'>🎸 연습 중</span>"
-        st.markdown(f"""
+        render_html(f"""
         <div class="boutique-card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
                 <div>
@@ -1924,7 +1896,7 @@ def render_my_songs_page():
                 <div>{status_badge}</div>
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
         tokens = [t.strip() for t in str(row["progression"]).replace("-", ",").split(",") if t.strip()]
         c_cols = st.columns(min(len(tokens) + 2, 8))
@@ -1975,13 +1947,13 @@ def render_practice_history_page():
         d_cols = st.columns(min(len(diffs), 4))
         for idx, (dc_name, dc_memo, dc_date) in enumerate(diffs):
             with d_cols[idx % 4]:
-                st.markdown(f"""
+                render_html(f"""
                 <div class="boutique-card" style="border-left:4px solid #C85A17;">
                     <h4 style="margin:0;">{dc_name}</h4>
                     <p style="font-size:0.86rem; color:#7A6354; margin:6px 0;">{dc_memo or '메모 없음'}</p>
                     <span style="font-size:0.75rem; color:#9A8473;">등록일: {dc_date[:10]}</span>
                 </div>
-                """, unsafe_allow_html=True)
+                """)
                 b1, b2 = st.columns(2)
                 with b1:
                     if st.button("도감 보기", key=f"hist_go_{dc_name}", use_container_width=True):
@@ -1997,13 +1969,13 @@ def render_practice_history_page():
     st.markdown("---")
 
     if logs_df.empty:
-        st.markdown(f"""
+        render_html(f"""
         <div class="boutique-card" style="text-align:center; padding:36px;">
             {SVG_EMPTY_PICK}
             <h4>아직 저장된 연습 일지가 없습니다.</h4>
             <p style="color:#7A6354;">[코드 연습실]에서 타이머를 켜거나 연습 시간을 기록하면 통계 그래프가 자동으로 생성됩니다!</p>
         </div>
-        """, unsafe_allow_html=True)
+        """)
         return
 
     g_col1, g_col2 = st.columns(2)
